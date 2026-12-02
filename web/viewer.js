@@ -582,6 +582,39 @@ async function fetchModel(url, onProgress) {
   return out.buffer;
 }
 
+// Browser-side model cache in IndexedDB, keyed by model id (ids change whenever the file does).
+// Plain-http pages get no Cache Storage, and some webviews (Mainsail inside a slicer) don't keep large
+// HTTP responses, so without this every reload downloads the whole model again.
+const IDB_KEEP = 2;
+function idbStore(mode) {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open("moonlink", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("models");
+    r.onsuccess = () => res(r.result.transaction("models", mode).objectStore("models"));
+    r.onerror = () => rej(r.error);
+  });
+}
+async function cachedModel(id) {
+  try {
+    const st = await idbStore("readonly");
+    return await new Promise((res) => { const q = st.get(id); q.onsuccess = () => res(q.result?.buf ?? null); q.onerror = () => res(null); });
+  } catch { return null; } // private mode, blocked storage: just download
+}
+async function storeModel(id, buf) {
+  try {
+    const st = await idbStore("readwrite");
+    st.put({ buf, at: Date.now() }, id);
+    const seen = [], cur = st.openKeyCursor(); // keep the newest few, drop the rest
+    cur.onsuccess = () => {
+      if (cur.result) { seen.push(cur.result.key); cur.result.continue(); return; }
+      if (seen.length <= IDB_KEEP) return;
+      const ages = [];
+      for (const k of seen) { const g = st.get(k); g.onsuccess = () => { ages.push([k, g.result?.at ?? 0]);
+        if (ages.length === seen.length) ages.sort((a, b) => b[1] - a[1]).slice(IDB_KEEP).forEach(([key]) => st.delete(key)); }; }
+    };
+  } catch { /* quota or blocked storage: the next reload downloads again */ }
+}
+
 // Loading card: server download -> server parse -> browser download, with real byte counts.
 let loadBytes = null;
 function prep(m, current) {
@@ -621,7 +654,12 @@ async function apply(s) {
     try {
       loadBytes = 0;
       prep(m, false);
-      setModel(readMlnk(await fetchModel(`/api/model/${m.id}.mlnk`, (n) => { loadBytes = n; prep(m, false); })));
+      let buf = await cachedModel(m.id);
+      if (!buf) {
+        buf = await fetchModel(`/api/model/${m.id}.mlnk`, (n) => { loadBytes = n; prep(m, false); });
+        storeModel(m.id, buf);
+      }
+      setModel(readMlnk(buf));
       modelId = m.id;
     } catch (err) {
       m.error = t("loadFailed", { error: err.message });
