@@ -35,13 +35,32 @@ for example `http://192.168.1.50`. To check it, open `http://192.168.1.50/server
 in a browser. If you see text starting with `{"result"`, the address is right. If not,
 try it with `:7125` at the end (`http://192.168.1.50:7125`).
 
-**2. Download MoonLink and make your settings file.**
+**2. Install MoonLink.** Pick one of the two ways:
+
+<table>
+<tr><th>A. Ready-made image (easiest)</th><th>B. Build it yourself</th></tr>
+<tr><td>
+
+No git needed, and it starts in seconds.
+
+```bash
+mkdir moonlink && cd moonlink
+curl -fsSLO https://raw.githubusercontent.com/pytrck/moonlink/main/docker-compose.yml
+curl -fsSL -o .env https://raw.githubusercontent.com/pytrck/moonlink/main/.env.example
+```
+
+</td><td>
+
+For tinkering with the code. Building takes a few minutes on a Pi.
 
 ```bash
 git clone https://github.com/pytrck/moonlink.git
 cd moonlink
 cp .env.example .env
 ```
+
+</td></tr>
+</table>
 
 **3. Put your printer's address in the settings file.** Open it with `nano .env`, change this line,
 then save with `Ctrl+O`, `Enter` and close with `Ctrl+X`:
@@ -52,9 +71,9 @@ MOONRAKER_URL=http://192.168.1.50
 
 **4. Start it.**
 
-```bash
-docker compose up -d --build
-```
+| A. Ready-made image | B. Build it yourself |
+|---|---|
+| `docker compose up -d` | `docker compose up -d --build` |
 
 **5. Open it.** Go to `http://<this-computer>:8765/` in your browser, for example
 `http://192.168.1.20:8765/`. You should see your printer. When a print is running,
@@ -62,7 +81,11 @@ the model appears after about 20–30 s.
 
 **On your phone:** open the same address and choose *Add to Home Screen*. It then opens like an app.
 
-**Update to a new version:** run `git pull && docker compose up -d --build` in the `moonlink` folder.
+**Update to a new version** (in the `moonlink` folder):
+
+| A. Ready-made image | B. Build it yourself |
+|---|---|
+| `docker compose pull && docker compose up -d` | `git pull && docker compose up -d --build` |
 
 ### Add it to Mainsail
 

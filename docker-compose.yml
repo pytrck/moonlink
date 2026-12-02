@@ -1,5 +1,6 @@
 services:
   moonlink:
+    image: ghcr.io/pytrck/moonlink:main # ready-made image; `up -d --build` builds it from this folder instead
     build: .
     container_name: moonlink
     restart: unless-stopped
@@ -13,7 +14,7 @@ services:
     volumes:
       - cache:/data # named volume: owned by the image's non-root user from the start
     labels:
-      com.centurylinklabs.watchtower.enable: "false" # built locally, nothing to pull
+      com.centurylinklabs.watchtower.enable: "false" # updates are your call: `docker compose pull`
 
 volumes:
   cache:
