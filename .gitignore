@@ -9,3 +9,8 @@ testdata/
 .DS_Store
 # personal planning and deploy notes
 PLAN.md
+
+# design and product notes (local only)
+DESIGN.md
+PRODUCT.md
+.impeccable/

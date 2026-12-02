@@ -143,3 +143,14 @@ class Index(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(web.HTTPFound) as cm:
                 await server.index(make_mocked_request("GET", path))
             self.assertEqual(cm.exception.location, want)
+
+
+class StaticCache(unittest.IsolatedAsyncioTestCase):
+    async def test_web_files_revalidate(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        app = server.make_app()
+        app.cleanup_ctx.clear()  # no Moonraker connection in tests
+        async with TestClient(TestServer(app)) as c:
+            r = await c.get("/web/index.html")
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.headers["Cache-Control"], "no-cache")

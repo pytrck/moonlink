@@ -1,8 +1,9 @@
-"""G-code -> MoonLink binary model (MLNK v2).
+"""G-code -> MoonLink binary model (MLNK v3).
 
 One point per toolhead move, in file order. Point i is "done" once
 virtual_sdcard.file_position >= offsets[i]. A segment i-1 -> i is extrusion
 when kinds[i] & 0x80; the low 7 bits index header["types"].
+header["tools"] lists [point index, tool] where a T<n> tool change takes effect.
 
 Layout (little-endian):
   b"MLNK" | u32 version | u32 header_len | header JSON (padded to 4)
@@ -20,7 +21,7 @@ import time
 from array import array
 
 MAGIC = b"MLNK"
-VERSION = 2
+VERSION = 3
 MAX_SCALE = 100  # 0.01 mm steps when the print spans < 655 mm, coarser for bigger machines
 ARC_STEP_MM = 0.5
 EXTRUDE = 0x80
@@ -29,6 +30,8 @@ WORD = re.compile(rb"([XYZEIJR])(-?\d*\.?\d+)")
 LAYER = re.compile(rb"CURRENT_LAYER=(\d+)")
 TOTAL = re.compile(rb"TOTAL_LAYER=(\d+)")
 CURA_COUNT = re.compile(rb";LAYER_COUNT:(\d+)")
+TOOL = re.compile(rb"T(\d+)\s*$")
+COLOURS = re.compile(rb"; filament_colour = (.*)")  # Orca/Prusa/Bambu config block
 
 assert sys.byteorder == "little", "MLNK arrays are written in native order"
 
@@ -42,6 +45,8 @@ def parse(path):
     layer_starts, change_starts, cura_starts = array("I", [0]), array("I", [0]), array("I", [0])
     types, type_idx, cur_type = ["Unknown"], {}, 0
     total_layers = 0
+    tools = []  # [point index, tool]; tool 0 until the first T<n>
+    colors = []
     lo, hi = [math.inf] * 3, [-math.inf] * 3
     pos = 0
 
@@ -65,6 +70,8 @@ def parse(path):
                     cura_starts.append(len(offs))
                 elif line.startswith(b";LAYER_COUNT:"):
                     total_layers = total_layers or int(CURA_COUNT.match(line).group(1))
+                elif line.startswith(b"; filament_colour = "):
+                    colors = [v.strip() for v in COLOURS.match(line).group(1).decode(errors="replace").split(";")]
                 elif line.startswith(b";TYPE:"):
                     name = line[6:].strip().decode(errors="replace")
                     if name not in type_idx:
@@ -121,6 +128,14 @@ def parse(path):
                     abs_e = True
                 elif code == b"M83":
                     abs_e = False
+            elif c == b"T":
+                m = TOOL.match(body)
+                if m:
+                    t = int(m.group(1))
+                    if tools and tools[-1][0] == len(offs):
+                        tools[-1][1] = t  # no move since the last change
+                    elif t != (tools[-1][1] if tools else 0):
+                        tools.append([len(offs), t])
             elif line.startswith(b"SET_PRINT_STATS_INFO"):
                 m = TOTAL.search(line)
                 if m:
@@ -150,7 +165,7 @@ def parse(path):
     header = {
         "version": VERSION, "scale": scale, "origin": origin,
         "points": len(offs), "layers": len(layer_starts) - 2,
-        "total_layers": total_layers, "file_size": pos, "types": types,
+        "total_layers": total_layers, "file_size": pos, "types": types, "tools": tools, "colors": colors,
         "bounds": {"min": lo, "max": hi} if lo[0] != math.inf else None,
     }
     return header, layer_starts, offs, xyz, kinds

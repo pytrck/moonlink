@@ -11,6 +11,9 @@ services:
       BED_SIZE: ${BED_SIZE:-}
       CACHE_KEEP: ${CACHE_KEEP:-20}
     volumes:
-      - ./cache:/data
+      - cache:/data # named volume: owned by the image's non-root user from the start
     labels:
       com.centurylinklabs.watchtower.enable: "false" # built locally, nothing to pull
+
+volumes:
+  cache:

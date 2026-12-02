@@ -1,19 +1,49 @@
-# MoonLink
+<p align="center">
+  <img src="web/icon-512.png" width="96" height="96" alt="MoonLink icon">
+</p>
 
-Live 3D preview of what your Klipper printer is printing, without a camera.
-MoonLink reads the running job from Moonraker and grows the model layer by layer
-inside a 3D printer frame that is sized from your own Klipper config. It shows
-nozzle, bed and chamber temperatures and the time left. You can look at it on a
-phone, on a desktop, or inside Mainsail's dashboard.
+<h1 align="center">MoonLink</h1>
 
-- **Read-only.** MoonLink never sends G-code, never starts, pauses or cancels anything, and never writes printer config.
-- **Gentle on the printer.** Each G-code file is downloaded once per print, at most 2 MB/s, then parsed on the MoonLink host. Browsers get a compact pre-parsed model (about 7 MB gzip for a 44 MB file), not the raw G-code.
-- **Fits most printers.** Bed size, round delta beds, extra extruders, heated bed and chamber sensors are auto-detected from Klipper.
-- **Works with most slicers.** OrcaSlicer, PrusaSlicer, SuperSlicer, Bambu Studio and Cura (layer markers and feature types).
+<p align="center">
+  <b>Your Klipper print, live in 3D. No camera needed.</b><br>
+  Watch the model grow layer by layer, on your phone, your desktop or inside Mainsail.
+</p>
 
-Features: live follow, manual layer scrubbing, playback (1–20×), colours by layer
-or by feature type with a legend, an embed mode for dashboards, an installable PWA,
-and English and Czech UI.
+<p align="center">
+  <a href="#quick-start-docker">Quick start</a> ·
+  <a href="#in-mainsails-dashboard">Mainsail</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+<p align="center">
+  <img src="docs/moonlink-live.gif" width="880" alt="MoonLink following a live print: the model grows layer by layer, with nozzle, bed and chamber temperatures and the time left">
+</p>
+
+MoonLink reads the running job from Moonraker and draws the real toolpath of the
+file being printed, up to the byte the printer has read. The printer frame, bed
+and heaters come from your own Klipper config, so it fits almost any printer.
+It runs as one small Docker container next to tools like Spoolman.
+
+## Why MoonLink
+
+- **Read-only.** It never sends G-code, never starts, pauses or cancels anything, and never writes printer config.
+- **Gentle on the printer.** Each G-code file is downloaded once per print, at most 2 MB/s, and parsed on the MoonLink host. Browsers get a compact pre-parsed model (about 7 MB gzip for a 44 MB file).
+- **Fits most printers.** Bed size, round delta beds, extra extruders, heated bed and chamber sensors are detected from Klipper.
+- **Works with most slicers.** OrcaSlicer, PrusaSlicer, SuperSlicer, Bambu Studio and Cura.
+
+<p align="center">
+  <img src="docs/moonlink-anywhere.gif" width="880" alt="MoonLink on a phone and inside a Mainsail webcam panel, switching to feature-type colours">
+</p>
+
+## Features
+
+- Live follow that moves within a layer, not only from layer to layer
+- The model in your filament's colours from the slicer, multi-colour included, or coloured by feature type with a legend
+- A top-down detail view of the layer being printed
+- Layer slider and replay at 1–20×
+- Nozzle, bed and chamber temperatures, progress, time left and finish time
+- Embed mode for the Mainsail dashboard, and an installable PWA for your phone
 
 ## Quick start (Docker)
 
@@ -111,7 +141,7 @@ and do not port-forward it to the internet.
 ```
 
 Add `testdata/cc2_sample.gcode` (not committed) to also run the real-file test.
-To open a model offline without a printer, use `?src=<file.mlnk>`. Force the UI language with `?lang=en` or `?lang=cs`.
+To open a model offline without a printer, use `?src=<file.mlnk>`.
 
 ## Limitations
 
@@ -122,4 +152,4 @@ To open a model offline without a printer, use `?src=<file.mlnk>`. Force the UI 
 
 ## License
 
-MIT, see [LICENSE](LICENSE). three.js (MIT) is vendored in `web/vendor`.
+MIT, see [LICENSE](LICENSE). Vendored in `web/vendor`: three.js (MIT) and the Archivo font (SIL OFL 1.1, `web/vendor/fonts/LICENSE-archivo.txt`).

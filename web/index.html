@@ -10,129 +10,141 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="MoonLink">
-<meta name="theme-color" content="#efede5" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#121317" media="(prefers-color-scheme: dark)">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#121416">
+<meta name="color-scheme" content="dark">
 <style>
+  /* Archivo (OFL, vendor/fonts/LICENSE-archivo.txt), self-hosted so the viewer works offline and behind ad blockers */
+  @font-face { font-family: Archivo; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
+    src: url(vendor/fonts/archivo-latin-ext.woff2) format("woff2-variations");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: Archivo; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%;
+    src: url(vendor/fonts/archivo-latin.woff2) format("woff2-variations");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
   :root {
-    --bg: #efede5; --ink: #101114; --muted: #6f6d66; --track: #d8d5cb;
-    --blue: #5aaef2; --orange: #f07a30; --warn: #e8a13a; --bad: #e2554a;
-    --shell: #0c0d10; --chamber: #1b1e25; --edge: #2c303a; --label: #8d93a0;
-    --sans: "Inter Tight", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
-    --tone: var(--blue);
+    --sheet: #121416; --plate: #1a1d20; --ink: #e9ebe6; --ink-2: #a9b0a7; --rule: #3a3f3b;
+    --cobalt: #6e8bff; --amber: #ffb81c; --red: #ff5a47;
+    --tone: var(--ink);
+    --font: Archivo, system-ui, sans-serif;
+    --s-num: clamp(56px, 8vw, 96px); --s-val: clamp(22px, 2.2vw, 28px); --s-base: 15px;
+    --line: 1.5px; --pad: clamp(16px, 2.4vw, 32px);
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #121317; --ink: #ecebe6; --muted: #9a988f; --track: #2a2c33; }
-  }
-  body[data-tone=warn] { --tone: var(--warn); }
-  body[data-tone=bad] { --tone: var(--bad); }
-  body[data-tone=idle] { --tone: var(--muted); }
+  body[data-tone=live] { --tone: var(--cobalt); }
+  body[data-tone=warn] { --tone: var(--amber); }
+  body[data-tone=bad] { --tone: var(--red); }
   * { box-sizing: border-box; }
-  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); }
-  body { overflow-x: hidden; }
+  html, body { margin: 0; min-height: 100%; background: var(--sheet); color: var(--ink);
+    font: 500 var(--s-base)/1.35 var(--font); font-variant-numeric: tabular-nums; }
+  ::selection { background: var(--cobalt); color: var(--sheet); }
+  button { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--cobalt); outline-offset: 2px; }
 
-  .top { display: flex; justify-content: space-between; align-items: center;
-    padding: max(20px, env(safe-area-inset-top)) clamp(16px, 3vw, 36px) 0;
-    font: 500 15px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
-  .brand { display: flex; align-items: center; gap: 12px; }
-  .brand::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--tone); }
-  #counter { font-weight: 700; font-variant-numeric: tabular-nums; }
+  /* the sheet: one hairline frame around everything */
+  .sheet { min-height: 100svh; padding: max(var(--pad), env(safe-area-inset-top)) var(--pad) var(--pad); display: flex; flex-direction: column; }
+  .frame { flex: 1; display: grid; grid-template-columns: minmax(280px, 0.72fr) minmax(0, 1.6fr); grid-template-rows: auto 1fr;
+    border: var(--line) solid var(--ink); }
 
-  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(24px, 4vw, 64px);
-    align-items: center; padding: 16px clamp(16px, 3vw, 36px) 32px; min-height: calc(100svh - 60px); }
-  .hud { max-width: 640px; }
-  h1 { margin: 0; font-weight: 800; font-size: clamp(44px, 6.4vw, 104px); line-height: .98; letter-spacing: -.045em; }
-  #chip { display: inline-block; margin-top: .06em; padding: 0 .14em; background: var(--blue); color: #101114; }
-  #chip[hidden] { display: none; }
-  body:not([data-tone=ok]) #chip { background: var(--track); color: var(--ink); }
-  #state-detail { margin: 28px 0 0; color: var(--muted); font-size: clamp(18px, 1.9vw, 28px); font-weight: 500;
-    overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .progress { margin-top: clamp(32px, 6vh, 72px); }
-  .progress-row { display: flex; justify-content: space-between; gap: 16px;
-    font: 500 clamp(13px, 1.2vw, 18px) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
-  .bar { margin-top: 14px; height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; }
-  #prog-fill { height: 100%; width: 0; border-radius: 99px; background: var(--ink); transition: width .6s ease; }
-
-  .device { position: relative; justify-self: center; width: min(100%, 620px); }
-  .halo { position: absolute; width: 118%; aspect-ratio: 1; left: -14%; top: 50%; transform: translateY(-50%);
-    border-radius: 50%; background: var(--blue); }
-  .shell { position: relative; background: var(--shell); border-radius: clamp(28px, 4vw, 48px);
-    padding: clamp(18px, 3vw, 34px); padding-bottom: clamp(14px, 2vw, 22px); }
-  #view { position: relative; aspect-ratio: 5 / 5.6; border-radius: clamp(14px, 2vw, 24px); overflow: hidden;
-    background: linear-gradient(155deg, #222630 0%, var(--chamber) 55%); border: 1px solid var(--edge); }
-  #view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-  #view canvas:active { cursor: grabbing; }
-
-  .tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; pointer-events: none; will-change: transform; }
-  .tag[hidden] { display: none; }
-  .tag > div { padding: 5px 9px 6px; border-radius: 10px; background: rgba(12, 13, 16, .72); }
-  .tag small { display: block; font: 500 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--label); }
-  .tag b { display: block; font: 800 clamp(20px, 2.6vw, 32px)/1.05 var(--sans); letter-spacing: -.02em; }
-  .tag i { position: relative; width: clamp(20px, 3vw, 44px); height: 2px; margin-left: 8px; background: currentColor; }
-  .tag i::after { content: ""; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-  #tag-nozzle { color: var(--orange); flex-direction: row-reverse; }
-  #tag-nozzle i { margin: 0 8px 0 0; }
-  #tag-nozzle i::after { right: auto; left: -4px; }
-  #tag-layer { color: var(--blue); }
-  #tag-bed, #tag-chamber { color: #f4f2ec; }
-  #tag-chamber i { margin: 0 8px 0 0; }
-  #tag-chamber { flex-direction: row-reverse; }
-  #tag-chamber i::after { right: auto; left: -4px; }
-
-  #color-mode { position: absolute; top: 12px; right: 12px; z-index: 1; padding: 6px 11px; border: 1px solid var(--edge);
-    border-radius: 999px; background: rgba(12, 13, 16, .72); color: #c9ccd3; cursor: pointer;
-    font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-  #legend { position: absolute; left: 12px; bottom: 12px; z-index: 1; margin: 0; padding: 8px 10px; list-style: none;
-    display: grid; gap: 3px; max-height: 48%; overflow: auto; border-radius: 10px; background: rgba(12, 13, 16, .72);
-    color: #c9ccd3; font: 500 11px var(--mono); }
-  #legend[hidden] { display: none; }
-  #legend li::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px;
-    border-radius: 3px; background: var(--c); vertical-align: -1px; }
-  .ctl { flex: none; height: 30px; min-width: 30px; padding: 0 8px; border: 0; border-radius: 9px;
-    background: #2b2f38; color: var(--blue); cursor: pointer; font: 700 13px var(--mono); }
-  .ctl:focus-visible, #color-mode:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-  #play[data-playing=true] { background: var(--blue); color: #101114; }
-
-  .dock { display: flex; align-items: center; gap: 12px; margin-top: clamp(14px, 2vw, 22px);
-    padding: 14px 18px; border-radius: 18px; background: #16181d; }
-  #follow { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 50%;
-    background: #4a4f5c; cursor: pointer; }
-  #follow[data-live=true] { background: var(--blue); box-shadow: 0 0 0 4px rgba(90, 174, 242, .22); }
-  #follow:focus-visible, #layer:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-  #layer { flex: 1; min-width: 0; height: 24px; margin: 0; background: none; appearance: none; cursor: pointer; }
-  #layer::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: #2b2f38; }
-  #layer::-moz-range-track { height: 6px; border-radius: 99px; background: #2b2f38; }
-  #layer::-webkit-slider-thumb { appearance: none; width: 34px; height: 12px; margin-top: -3px; border-radius: 99px; background: var(--blue); }
-  #layer::-moz-range-thumb { width: 34px; height: 12px; border: 0; border-radius: 99px; background: var(--blue); }
-  #layer-val { flex: none; min-width: 84px; text-align: right; color: var(--label);
-    font: 500 13px var(--mono); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
-
-  @media (max-width: 860px) {
-    main { grid-template-columns: 1fr; min-height: 0; gap: 28px; }
-    .device { width: min(100%, 520px); margin: 0 auto; }
-    .halo { width: 104%; left: -2%; }
-    #state-detail { margin-top: 14px; }
-    .dock { gap: 10px; padding: 12px 14px; }
-    #layer-val { min-width: 64px; font-size: 12px; }
-    .progress { margin-top: 24px; }
-  }
-  @media (prefers-reduced-motion: reduce) { #prog-fill { transition: none; } }
-
-  /* ?embed=1: just the printer window, for Mainsail's "HTML Iframe" webcam panel */
+  .strip { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 12px var(--pad);
+    border-bottom: var(--line) solid var(--ink); min-width: 0; }
+  .mark { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+  .mark svg { width: 22px; height: 22px; }
+  #state-detail { flex: 1; min-width: 0; margin: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #mini { display: none; }
-  html[data-embed] body { background: var(--shell); }
-  html[data-embed] .top, html[data-embed] .hud, html[data-embed] .halo { display: none; }
-  html[data-embed] main { display: block; min-height: 0; padding: 0; }
-  html[data-embed] .device { width: 100%; }
-  html[data-embed] .shell { display: flex; flex-direction: column; height: 100vh; padding: 8px; border-radius: 0; }
-  html[data-embed] #view { flex: 1; aspect-ratio: auto; min-height: 0; border-radius: 12px; }
-  html[data-embed] .dock { margin-top: 8px; padding: 8px 12px; border-radius: 12px; }
-  html[data-embed] #mini { display: flex; align-items: center; gap: 8px; position: absolute; top: 12px; left: 12px; z-index: 1;
-    padding: 6px 11px; border-radius: 999px; background: rgba(12, 13, 16, .72); color: #e8e6df;
-    font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
-  html[data-embed] #mini::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+  .plate { flex: none; padding: 3px 9px 4px; background: var(--tone); color: var(--sheet); font-weight: 800; text-transform: uppercase;
+    animation: step .09s steps(2) both; }
+  @keyframes step { from { background: transparent; color: var(--tone); box-shadow: inset 0 0 0 var(--line) var(--tone); } }
+
+  /* the step: layer numeral, progress, parts */
+  .step { display: flex; flex-direction: column; padding: var(--pad); border-right: var(--line) solid var(--ink); min-width: 0; }
+  .numeral { display: flex; align-items: baseline; gap: 10px; margin: 0; line-height: .86; font-weight: 800; }
+  #big { font-size: var(--s-num); letter-spacing: -.04em; }
+  #total { font-size: var(--s-val); }
+  .meter { position: relative; margin-top: 28px; height: 14px; border-bottom: var(--line) solid var(--ink);
+    background: repeating-linear-gradient(90deg, var(--ink) 0 var(--line), transparent var(--line) 10%) bottom / 100% 6px no-repeat; }
+  #prog-fill { position: absolute; left: 0; bottom: -3px; height: 6px; width: 0; background: var(--tone); }
+  .meter-row { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; }
+  #prog-label { font-weight: 700; }
+  .parts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px var(--pad); margin: auto 0 0; padding-top: 48px; }
+  .parts > div { border-top: var(--line) solid var(--ink); padding-top: 8px; min-width: 0; }
+  .parts > div[hidden] { display: none; }
+  .parts dt { font-stretch: 75%; }
+  .parts dd { margin: 2px 0 0; font-size: var(--s-val); font-weight: 800; white-space: nowrap; }
+  .parts dd small { margin-left: 6px; font-size: var(--s-base); font-weight: 500; color: var(--ink-2); }
+  .parts .heating dd b { color: var(--amber); }
+
+  /* the stage: 3D view + dock */
+  .stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  #view { position: relative; flex: 1; min-height: 360px; overflow: hidden; }
+  #view > canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #view > canvas:active { cursor: grabbing; }
+  #leader { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  #leader line { stroke: var(--ink); stroke-width: var(--line); }
+  #leader circle { fill: var(--cobalt); }
+  .callout { position: absolute; top: var(--pad); right: var(--pad); width: clamp(120px, 15vw, 200px); pointer-events: none; }
+  .callout[hidden], #leader[hidden] { display: none; }
+  .lens { aspect-ratio: 1; border: var(--line) solid var(--ink); border-radius: 50%; overflow: hidden; background: var(--sheet); }
+  .lens canvas { display: block; width: 100%; height: 100%; }
+  .callout p { margin: 8px 0 0; text-align: center; font-weight: 700; }
+  #legend { position: absolute; left: var(--pad); top: var(--pad); margin: 0; padding: 6px 8px; background: var(--sheet); /* opaque: the frame passes behind */ list-style: none; display: grid; gap: 4px;
+    max-height: 50%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+  #legend[hidden] { display: none; }
+  #legend li { display: flex; align-items: center; gap: 8px; }
+  #legend li::before { content: ""; width: 10px; height: 10px; background: var(--c); }
+
+  .dock { display: flex; align-items: center; gap: 10px; padding: 10px var(--pad); border-top: var(--line) solid var(--ink); }
+  .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; min-width: 34px;
+    padding: 0 10px; border: var(--line) solid var(--ink); border-radius: 0; background: var(--sheet); cursor: pointer; font-weight: 700; }
+  .btn:hover { background: var(--plate); }
+  .btn svg { width: 14px; height: 14px; fill: currentColor; }
+  #follow::before { content: ""; width: 9px; height: 9px; border: var(--line) solid currentColor; }
+  #follow[data-live=true] { background: var(--cobalt); border-color: var(--cobalt); color: var(--sheet); }
+  #follow[data-live=true]::before { background: currentColor; }
+  #play[data-playing=true] { background: var(--ink); color: var(--sheet); }
+  #play .i-pause, #play[data-playing=true] .i-play { display: none; }
+  #play[data-playing=true] .i-pause { display: block; }
+  @media (max-width: 600px) { #color-mode span { display: none; } }
+
+  #layer { flex: 1; min-width: 60px; height: 34px; margin: 0; background: none; appearance: none; cursor: pointer; }
+  #layer::-webkit-slider-runnable-track { height: 14px; border-bottom: var(--line) solid var(--ink);
+    background: repeating-linear-gradient(90deg, var(--ink-2) 0 1px, transparent 1px 10%) bottom / 100% 6px no-repeat; }
+  #layer::-moz-range-track { height: 14px; border-bottom: var(--line) solid var(--ink);
+    background: repeating-linear-gradient(90deg, var(--ink-2) 0 1px, transparent 1px 10%) bottom / 100% 6px no-repeat; }
+  #layer::-webkit-slider-thumb { appearance: none; width: 6px; height: 22px; margin-top: -1px; border: 0; border-radius: 0; background: var(--cobalt); }
+  #layer::-moz-range-thumb { width: 6px; height: 22px; border: 0; border-radius: 0; background: var(--cobalt); }
+  #layer-val { flex: none; min-width: 76px; text-align: right; font-weight: 700; }
+
+  /* tablet and phone: one column, numeral first, stage, dock, parts */
+  @media (max-width: 900px) {
+    .frame { grid-template-columns: 1fr; grid-template-rows: auto; }
+    .step { display: contents; }
+    .numeral, .meter, .meter-row, .parts { margin-left: var(--pad); margin-right: var(--pad); }
+    .numeral { order: 1; margin-top: var(--pad); }
+    .meter { order: 2; margin-top: 18px; }
+    .meter-row { order: 3; }
+    .stage { order: 4; margin-top: 16px; border-top: var(--line) solid var(--ink); }
+    #view { flex: none; height: min(120vw, 680px); min-height: 0; } /* taller than wide: room below the callout */
+    .parts { order: 5; margin-top: 0; margin-bottom: var(--pad); padding-top: 24px; }
+    .callout { width: clamp(96px, 26vw, 160px); }
+    /* phone: the legend goes under the view instead of over the model */
+    #legend { position: static; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px var(--pad) 0; background: none; max-height: none; }
+  }
+  @media (max-width: 420px) {
+    .strip { gap: 10px; }
+    .mark span { display: none; }
+    .dock { gap: 8px; }
+    #layer-val { display: none; }
+  }
+
+  /* ?embed=1: Mainsail "HTML Iframe" webcam panel: status line, stage, dock */
+  html[data-embed] .sheet { padding: 0; height: 100vh; min-height: 0; }
+  html[data-embed] .frame { grid-template-columns: 1fr; grid-template-rows: auto 1fr; border: 0; height: 100%; }
+  html[data-embed] .step, html[data-embed] .mark, html[data-embed] #state-detail { display: none; }
+  html[data-embed] #mini { display: block; flex: 1; min-width: 0; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  html[data-embed] .strip { padding: 8px 12px; }
+  html[data-embed] .stage { min-height: 0; margin: 0; border-top: 0; }
+  html[data-embed] #view { flex: 1; height: auto; min-height: 0; }
+  html[data-embed] .dock { padding: 8px 12px; }
+  html[data-embed] .callout { width: clamp(72px, 24vw, 140px); top: 12px; right: 12px; }
+  html[data-embed] #legend { position: absolute; display: grid; gap: 4px; left: 12px; top: 12px; padding: 6px 8px; background: var(--sheet); max-height: 50%; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -142,38 +154,40 @@
 </script>
 </head>
 <body data-tone="idle">
-<header class="top"><span class="brand">MoonLink</span><span id="counter"></span></header>
-<main>
-  <section class="hud" aria-live="polite">
-    <h1><span id="state-label">…</span><br><span id="chip" hidden></span></h1>
+<div class="sheet"><div class="frame">
+  <header class="strip">
+    <span class="mark"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9.5v6L12 19l9-3.5v-6M12 13v6" stroke="currentColor"/><path d="M3 9.5 12 13l9-3.5L12 6Z" stroke="var(--cobalt)"/></svg><span>MoonLink</span></span>
+    <span class="plate" id="state-label">…</span>
     <p id="state-detail"></p>
-    <div class="progress">
-      <div class="progress-row"><span id="prog-label">–</span><span id="prog-left"></span></div>
-      <div class="bar"><div id="prog-fill"></div></div>
+    <span id="mini" aria-live="polite"></span>
+  </header>
+  <section class="step" aria-live="polite">
+    <p class="numeral"><span id="big">–</span><span id="total"></span></p>
+    <div class="meter"><div id="prog-fill"></div></div>
+    <div class="meter-row"><span id="prog-label">–</span><span id="prog-left"></span></div>
+    <dl class="parts">
+      <div id="part-nozzle"><dt data-i18n="nozzle"></dt><dd><b id="nozzle-val">–</b><small id="nozzle-target"></small></dd></div>
+      <div id="part-bed"><dt data-i18n="bed"></dt><dd><b id="bed-val">–</b><small id="bed-target"></small></dd></div>
+      <div id="part-chamber" hidden><dt data-i18n="chamber"></dt><dd><b id="chamber-val">–</b></dd></div>
+      <div id="part-ends" hidden><dt data-i18n="ends"></dt><dd><b id="ends-val">–</b></dd></div>
+    </dl>
+  </section>
+  <section class="stage" data-i18n-aria="device">
+    <div id="view">
+      <svg id="leader" hidden aria-hidden="true"><line id="leader-line"/><circle id="leader-dot" r="4"/></svg>
+      <div class="callout" id="callout" hidden><div class="lens" id="lens"></div><p id="callout-label"></p></div>
+    </div>
+    <ul id="legend" hidden data-i18n-aria="legend"></ul>
+    <div class="dock">
+      <button id="follow" class="btn" data-i18n="liveBtn" data-i18n-title="followAria"></button>
+      <button id="play" class="btn" data-i18n-aria="play"><svg class="i-play" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg><svg class="i-pause" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 1.5h3.5v11H2.5zM8 1.5h3.5v11H8z"/></svg></button>
+      <input id="layer" type="range" min="0" max="0" value="0" data-i18n-aria="scrub">
+      <output id="layer-val">–</output>
+      <button id="speed" class="btn" data-i18n-title="speed">1×</button>
+      <button id="color-mode" class="btn" data-i18n-title="colorsTitle"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1h5v5H1zM8 1h5v5H8zM1 8h5v5H1zM8 8h5v5H8z"/></svg><span data-i18n="colorsLayers"></span></button>
     </div>
   </section>
-  <section class="device" data-i18n-aria="device">
-    <div class="halo"></div>
-    <div class="shell">
-      <div id="view">
-        <div id="mini" aria-live="polite"></div>
-        <button id="color-mode" data-i18n="colorsLayers" data-i18n-title="colorsTitle"></button>
-        <ul id="legend" hidden data-i18n-aria="legend"></ul>
-        <div class="tag" id="tag-nozzle" hidden><div><small data-i18n="nozzle"></small><b id="nozzle-val">–</b></div><i></i></div>
-        <div class="tag" id="tag-layer" hidden><div><small data-i18n="layer"></small><b id="layerz-val">–</b></div><i></i></div>
-        <div class="tag" id="tag-bed" hidden><div><small data-i18n="bed"></small><b id="bed-val">–</b></div><i></i></div>
-        <div class="tag" id="tag-chamber" hidden><div><small data-i18n="chamber"></small><b id="chamber-val">–</b></div><i></i></div>
-      </div>
-      <div class="dock">
-        <button id="follow" data-i18n-aria="followAria"></button>
-        <button id="play" class="ctl" data-i18n-aria="play">▶</button>
-        <input id="layer" type="range" min="0" max="0" value="0" data-i18n-aria="scrub">
-        <output id="layer-val">–</output>
-        <button id="speed" class="ctl" data-i18n-title="speed">1×</button>
-      </div>
-    </div>
-  </section>
-</main>
+</div></div>
 <script type="module" src="viewer.js"></script>
 </body>
 </html>

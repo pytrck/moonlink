@@ -1,10 +1,10 @@
-// Reader for MLNK v2 (see gcode.py for the layout).
+// Reader for MLNK v3 (see gcode.py for the layout).
 export function readMlnk(buf) {
   const dv = new DataView(buf);
   const magic = new TextDecoder().decode(new Uint8Array(buf, 0, 4));
   if (magic !== "MLNK") throw new Error("not an MLNK file");
   const version = dv.getUint32(4, true);
-  if (version !== 2) throw new Error(`unsupported MLNK version ${version}`);
+  if (version !== 3) throw new Error(`unsupported MLNK version ${version}`);
   const hlen = dv.getUint32(8, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hlen)));
   const n = header.points;

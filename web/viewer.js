@@ -6,8 +6,8 @@ import { t, translateDom } from "./i18n.js";
 translateDom();
 
 const EXTRUDE = 0x80;
-const BLUE = 0x5aaef2, ORANGE = 0xf07a30, STEEL = 0x5d6372, BEAM = 0x7a8090, DARK = 0x2b2f38;
-const PLATE = 0xe9e6dc, GRID = 0xd3cfc2;
+// Assembly-sheet palette: graphite sheet, paper-white ink, cobalt only for the layer being added.
+const SHEET = 0x121416, PLATE = 0x1a1d20, INK = 0xe9ebe6, DIM = 0x5c625d, GRID = 0x2c312d, COBALT = 0x6e8bff;
 const $ = (id) => document.getElementById(id);
 
 // ---------- renderer, camera
@@ -22,13 +22,17 @@ Object.assign(controls, {
   enableDamping: true, autoRotate: true, autoRotateSpeed: 0.5, enablePan: false, maxPolarAngle: Math.PI * 0.49,
 });
 
-const mat = (color) => new THREE.MeshBasicMaterial({ color });
-function box(parent, w, h, d, color, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
-  m.position.set(x, y, z);
-  parent.add(m);
-  return m;
+// Line-art solids: a flat fill that hides what is behind it, outlined in ink.
+const fill = (color) => new THREE.MeshBasicMaterial({ color, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const edgeMat = { [INK]: new THREE.LineBasicMaterial({ color: INK }), [DIM]: new THREE.LineBasicMaterial({ color: DIM }) };
+function drawn(parent, geo, face, edge = INK, x = 0, y = 0, z = 0) {
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(geo, fill(face)), new THREE.LineSegments(new THREE.EdgesGeometry(geo, 30), edgeMat[edge]));
+  g.position.set(x, y, z);
+  parent.add(g);
+  return g;
 }
+const box = (parent, w, h, d, face, edge, x, y, z) => drawn(parent, new THREE.BoxGeometry(w, h, d), face, edge, x, y, z);
 
 // ---------- printer rig, sized from Klipper (see printer_info in server.py)
 // bed: {shape: "rect", min: [x, y], max: [x, y], height} | {shape: "circle", radius, height}
@@ -37,14 +41,15 @@ let bed = null, bedKey = "", center = [0, 0], half = [128, 128], frame = null;
 const rig = new THREE.Group();
 scene.add(rig);
 
-// Toolhead; the group origin is the nozzle tip.
+// Toolhead drawn as a hotend: carriage, heater block, cobalt nozzle. The group origin is the nozzle tip.
+const HEAD_Y = 42; // carriage centre above the tip, where the gantry beam runs
 const head = new THREE.Group();
-const nozzle = new THREE.Mesh(new THREE.ConeGeometry(4.5, 9, 16), mat(ORANGE));
+const nozzle = new THREE.Mesh(new THREE.ConeGeometry(5, 12, 20), new THREE.MeshBasicMaterial({ color: COBALT }));
 nozzle.rotation.x = Math.PI;
-nozzle.position.y = 4.5;
+nozzle.position.y = 6;
 head.add(nozzle);
-box(head, 30, 24, 30, DARK, 0, 21, 0);
-box(head, 36, 5, 36, ORANGE, 0, 35, 0);
+box(head, 24, 10, 24, SHEET, INK, 0, 17, 0); // heater block
+box(head, 46, 40, 46, SHEET, INK, 0, HEAD_Y + 2, 0); // carriage + heatsink
 scene.add(head);
 
 // G-code (machine) coordinates -> scene: x right, y up, z towards the viewer, plate centred.
@@ -59,16 +64,14 @@ function buildRig(b) {
     const r = b.radius;
     center = [0, 0];
     half = [r, r];
-    const plate = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 4, 96), mat(PLATE));
-    plate.position.y = -2;
-    const carrier = new THREE.Mesh(new THREE.CylinderGeometry(r + 14, r + 14, 8, 96), mat(DARK));
-    carrier.position.y = -8;
+    drawn(rig, new THREE.CylinderGeometry(r, r, 4, 96), PLATE, INK, 0, -2, 0);
+    drawn(rig, new THREE.CylinderGeometry(r + 14, r + 14, 8, 96), SHEET, DIM, 0, -8, 0);
     const grid = new THREE.PolarGridHelper(r, 12, 6, 96, GRID, GRID);
     grid.position.y = 0.1;
-    rig.add(plate, carrier, grid);
+    rig.add(grid);
     for (const a of [90, 210, 330]) {
       const rad = (a * Math.PI) / 180, R = r + 26;
-      box(rig, 12, top, 12, STEEL, R * Math.cos(rad), top / 2 - 12, -R * Math.sin(rad));
+      box(rig, 12, top, 12, SHEET, DIM, R * Math.cos(rad), top / 2 - 12, -R * Math.sin(rad));
     }
     frame = { fx: r + 26, fz: r + 26, top, beams: null };
   } else {
@@ -76,41 +79,57 @@ function buildRig(b) {
     center = [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2];
     half = [w / 2, d / 2];
     const fx = w / 2 + 16, fz = d / 2 + 16;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(rig, 7, top, 7, STEEL, sx * fx, top / 2 - 12, sz * fz);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(rig, 7, top, 7, SHEET, DIM, sx * fx, top / 2 - 12, sz * fz);
     for (const s of [-1, 1]) {
-      box(rig, 2 * fx + 7, 7, 7, STEEL, 0, top - 12, s * fz);
-      box(rig, 7, 7, 2 * fz + 7, STEEL, s * fx, top - 12, 0);
+      box(rig, 2 * fx + 7, 7, 7, SHEET, DIM, 0, top - 12, s * fz);
+      box(rig, 7, 7, 2 * fz + 7, SHEET, DIM, s * fx, top - 12, 0);
     }
-    box(rig, 2 * fx, 3, 3, BLUE, 0, top - 4, fz); // LED strip on the front top rail
-    box(rig, w + 24, 8, d + 24, DARK, 0, -8, 0); // bed carrier
-    box(rig, w, 4, d, PLATE, 0, -2, 0); // build plate
+    box(rig, w + 24, 8, d + 24, SHEET, DIM, 0, -8, 0); // bed carrier
+    box(rig, w, 4, d, PLATE, INK, 0, -2, 0); // build plate
     const grid = new THREE.GridHelper(1, 16, GRID, GRID);
     grid.scale.set(w, 1, d);
     grid.position.y = 0.1;
     rig.add(grid);
     frame = {
       fx, fz, top,
-      beams: [box(rig, 2 * fx, 8, 10, BEAM), box(rig, 8, 8, 2 * fz, BEAM, -fx), box(rig, 8, 8, 2 * fz, BEAM, fx)],
+      beams: [box(rig, 2 * fx, 8, 10, SHEET, INK), box(rig, 8, 8, 2 * fz, SHEET, INK, -fx), box(rig, 8, 8, 2 * fz, SHEET, INK, fx)],
     };
   }
   fitCamera();
   placeHead(toScene(center[0], center[1], b.height * 0.75));
 }
 
+// Fit the whole rig in view at any aspect: keep the 3/4 angle, set the distance from its bounding sphere.
+// While the detail callout shows, fit into the larger free area left of it or below it, and shift
+// the picture there with a view offset, so the frame never runs behind the lens.
+const VIEW_DIR = new THREE.Vector3(430, 230, 520).normalize();
 function fitCamera() {
-  const size = Math.max(2 * half[0], 2 * half[1], bed.height);
-  const k = size / 256; // framing tuned on a 256 mm machine
-  camera.position.set(430 * k, 230 * k, 520 * k);
-  controls.target.set(0, bed.height * 0.33, 0);
-  controls.minDistance = 250 * k;
-  controls.maxDistance = 1800 * k;
+  const w = 2 * (frame?.fx ?? half[0]), d = 2 * (frame?.fz ?? half[1]), h = frame?.top ?? bed.height;
+  const r = 0.5 * Math.hypot(w, h, d) * 0.76; // 0.76: the sphere overstates a box seen from a corner
+  const W = view.clientWidth, H = view.clientHeight;
+  let y0 = 0, sw = W, sh = H;
+  const co = $("callout");
+  if (!co.hidden && W && H) {
+    const v = view.getBoundingClientRect(), c = co.getBoundingClientRect(), gap = c.top - v.top;
+    const left = c.left - v.left - gap, below = v.bottom - c.bottom - gap;
+    if (Math.min(left, H) >= Math.min(W, below)) sw = left;
+    else { y0 = H - below; sh = below; }
+  }
+  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+  const vfov = 2 * Math.atan(tv * sh / H), hfov = 2 * Math.atan(tv * camera.aspect * sw / W);
+  const dist = r / Math.sin(Math.min(vfov, hfov) / 2);
+  if (W && H) camera.setViewOffset(W, H, W / 2 - sw / 2, H / 2 - (y0 + sh / 2), W, H);
+  controls.target.set(0, h * 0.42, 0);
+  camera.position.copy(VIEW_DIR).multiplyScalar(dist).add(controls.target);
+  controls.minDistance = dist * 0.4;
+  controls.maxDistance = dist * 3;
   controls.update();
 }
 
 function placeHead(v) {
   head.position.copy(v);
   if (!frame?.beams) return;
-  const y = v.y + 21;
+  const y = v.y + HEAD_Y;
   const [beamX, railL, railR] = frame.beams;
   beamX.position.set(0, y, v.z);
   railL.position.y = railR.position.y = y;
@@ -125,7 +144,7 @@ function setBed(b) {
 }
 
 // ---------- model
-let model = null; // { data, done, current, segBefore, colAttr }
+let model = null; // { data, done, current, segBefore, colAttr, pos }
 setBed(DEFAULT_BED);
 
 function build(data) {
@@ -161,10 +180,10 @@ function build(data) {
   const curGeo = new THREE.BufferGeometry();
   curGeo.setAttribute("position", posAttr); // shared, only the draw range differs
   const done = new THREE.LineSegments(doneGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
-  const current = new THREE.LineSegments(curGeo, new THREE.LineBasicMaterial({ color: ORANGE }));
+  const current = new THREE.LineSegments(curGeo, new THREE.LineBasicMaterial({ color: COBALT }));
   done.frustumCulled = current.frustumCulled = false;
   scene.add(done, current);
-  const m = { data, done, current, segBefore, colAttr };
+  const m = { data, done, current, segBefore, colAttr, pos };
   paint(m);
   return m;
 }
@@ -176,6 +195,7 @@ function setModel(data) {
     model.current.geometry.dispose();
   }
   model = build(data);
+  lens.layer = -1;
   $("layer").max = data.header.layers;
 }
 
@@ -184,12 +204,28 @@ function point(i, v = new THREE.Vector3()) {
   return toScene(xyz[3 * i] / s + ox, xyz[3 * i + 1] / s + oy, xyz[3 * i + 2] / s + oz, v);
 }
 
-// ---------- colours: alternating layer stripes, or by slicer feature type (;TYPE:)
-const STRIPES = [[62, 138, 204], [90, 174, 242]];
-const CATEGORY = { // no orange here: orange is reserved for the layer being printed
-  outer: 0x5aaef2, inner: 0x2f6fb3, overhang: 0x9b7cf0, sparse: 0xb8584a, solid: 0xc77dd6, top: 0xf2c14e,
-  bottom: 0x7fd1c7, bridge: 0x4fb39a, gap: 0xe6e3da, skirt: 0x8a8f99, support: 0x6cc46a,
-  supportInterface: 0x3e8f3c, tower: 0xa7adb8, ironing: 0xf5a3c7, other: 0x5d6372,
+// ---------- colours: alternating ink layers, or by slicer feature type (;TYPE:)
+// Line art: outer walls of every 10th layer drawn brighter, like index contours on a survey map.
+const INK_INKS = { wall: [233, 235, 230], stripes: [[112, 119, 113], [92, 98, 93]] };
+// Filament colour from the slicer, adjusted so it reads on the graphite sheet: black is lifted to a
+// visible grey, white is held below plaster, and index contours are the colour mixed 30% towards ink.
+function filamentInks(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  let c = [n >> 16, (n >> 8) & 255, n & 255];
+  const lum = (v) => (0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]) / 255;
+  const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+  const ink = INK_INKS.wall, L = lum(c);
+  if (L < 0.32) c = mix(c, ink, (0.32 - L) / (lum(ink) - L));
+  else if (L > 0.62) c = c.map((x) => Math.round(x * 0.62 / L));
+  return { wall: mix(c, ink, 0.3), stripes: [c, c.map((x) => Math.round(x * 0.84))] };
+}
+let filament = []; // slicer filament colours, "#rrggbb" per tool (T0, T1, …)
+const CATEGORY = { // no cobalt here: cobalt is reserved for the layer being printed
+  outer: 0xe9ebe6, inner: 0x9aa298, overhang: 0xb79cff, sparse: 0xd0705f, solid: 0xc77dd6, top: 0xf2c14e,
+  bottom: 0x7fd1c7, bridge: 0x4fb39a, gap: 0xc9c4b4, skirt: 0x6f766e, support: 0x6cc46a,
+  supportInterface: 0x3e8f3c, tower: 0x8b918a, ironing: 0xf5a3c7, other: 0x5c625d,
 };
 // Orca/Prusa/Bambu/Super names ("Outer wall", "External perimeter", "Internal infill")
 // and Cura names ("WALL-OUTER", "SKIN", "FILL") map onto the same categories.
@@ -219,15 +255,26 @@ function paint(m) {
   const { kinds, layerStarts: ls, header } = m.data;
   const col = m.colAttr.array, n = header.points;
   const typeHex = header.types.map((name) => CATEGORY[category(name)]);
-  const typeRgb = typeHex.map(rgb);
+  // three.js treats vertex colours as linear and converts the output to sRGB, so convert our sRGB picks first
+  const lin = (c) => c.map((v) => Math.round(255 * THREE.MathUtils.clamp(new THREE.Color().setRGB(v / 255, 0, 0, THREE.SRGBColorSpace).r, 0, 1)));
+  const typeRgb = typeHex.map((h) => lin(rgb(h)));
+  const outer = header.types.map((name) => category(name) === "outer");
+  const tools = header.tools ?? [];
+  const toolCount = Math.max(1, ...tools.map(([, tl]) => tl + 1));
+  const raws = Array.from({ length: toolCount }, (_, tl) => filamentInks(filament[tl] ?? filament[0]) ?? INK_INKS);
+  const inks = raws.map((r) => ({ wall: lin(r.wall), stripes: r.stripes.map(lin) }));
   const used = new Map(); // type index -> segment count
-  let k = 0, layer = 0;
+  const toolsUsed = new Map(); // tool -> segment count
+  let k = 0, layer = 0, tool = 0, next = 0;
   for (let i = 1; i < n; i++) {
     while (layer + 1 < ls.length - 1 && ls[layer + 1] <= i) layer++;
+    while (next < tools.length && tools[next][0] <= i) tool = tools[next++][1];
     if (!(kinds[i] & EXTRUDE)) continue;
     const ti = kinds[i] & 0x7f;
     used.set(ti, (used.get(ti) ?? 0) + 1);
-    const c = colorMode === "type" ? typeRgb[ti] : STRIPES[layer % 2];
+    toolsUsed.set(tool, (toolsUsed.get(tool) ?? 0) + 1);
+    const ink = inks[tool];
+    const c = colorMode === "type" ? typeRgb[ti] : outer[ti] && layer % 10 === 0 ? ink.wall : ink.stripes[layer % 2];
     const j = k * 6;
     col[j] = col[j + 3] = c[0];
     col[j + 1] = col[j + 4] = c[1];
@@ -236,21 +283,123 @@ function paint(m) {
   }
   m.colAttr.needsUpdate = true;
 
-  const legend = $("legend");
-  legend.replaceChildren(...[...used].sort((a, b) => b[1] - a[1]).map(([ti]) => {
+  // Legend: feature types, or the filaments when more than one is printed.
+  const swatch = (css, text) => {
     const li = document.createElement("li");
-    li.style.setProperty("--c", hexCss(typeHex[ti]));
-    li.textContent = header.types[ti];
+    li.style.setProperty("--c", css);
+    li.textContent = text;
     return li;
-  }));
-  legend.hidden = colorMode !== "type";
+  };
+  const rgbCss = (c) => `rgb(${c.join(" ")})`;
+  const legend = $("legend");
+  legend.replaceChildren(...colorMode === "type"
+    ? [...used].sort((a, b) => b[1] - a[1]).map(([ti]) => swatch(hexCss(typeHex[ti]), header.types[ti]))
+    : [...toolsUsed.keys()].sort((a, b) => a - b).map((tl) => swatch(rgbCss(raws[tl].stripes[0]), t("filamentN", { n: tl + 1 }))));
+  legend.hidden = colorMode !== "type" && toolsUsed.size < 2;
 }
 
 $("color-mode").addEventListener("click", () => {
   colorMode = colorMode === "type" ? "layers" : "type";
-  $("color-mode").textContent = t(colorMode === "type" ? "colorsType" : "colorsLayers");
+  $("color-mode").querySelector("span").textContent = t(colorMode === "type" ? "colorsType" : "colorsLayers");
   if (model) paint(model);
 });
+
+const tmp = new THREE.Vector3();
+
+// ---------- detail callout: the current layer seen from above, in a round lens
+const lens = {
+  renderer: new THREE.WebGLRenderer({ antialias: true, alpha: true }),
+  scene: new THREE.Scene(),
+  camera: new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000),
+  planned: null, laid: null, layer: -1, a: 0, centre: new THREE.Vector3(), dirty: true,
+  bb: new THREE.Box3(), counted: 0, slice: null, end: 0,
+};
+lens.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+$("lens").append(lens.renderer.domElement);
+lens.camera.up.set(0, 0, -1); // machine +Y points up in the lens
+lens.camera.position.set(0, 500, 0);
+lens.camera.lookAt(0, 0, 0);
+
+function lensLayer(L) {
+  const { data, segBefore, pos } = model;
+  const ls = data.layerStarts;
+  const a = segBefore[ls[L]], b = segBefore[Math.min(ls[L + 1], data.header.points)];
+  if (lens.planned) {
+    lens.scene.remove(lens.planned, lens.laid);
+    lens.planned.geometry.dispose();
+  }
+  lens.layer = L;
+  lens.a = a;
+  if (b <= a) { lens.planned = lens.laid = null; return; }
+  lens.slice = pos.subarray(a * 6, b * 6);
+  lens.bb.makeEmpty();
+  lens.counted = 0;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(lens.slice, 3));
+  lens.planned = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: DIM }));
+  lens.laid = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: COBALT }));
+  lens.planned.frustumCulled = lens.laid.frustumCulled = false;
+  lens.scene.add(lens.planned, lens.laid);
+}
+
+// The lens frames what has been laid on this layer so far (growing, never shrinking, so it does not jump),
+// so the cobalt contour fills the circle instead of the whole plate's worth of objects.
+const LENS_MIN_R = 12; // mm
+function updateLens(L, endSeg) {
+  if (L !== lens.layer) lensLayer(L);
+  if (!lens.planned) return;
+  const total = lens.slice.length / 6;
+  lens.end = Math.min(Math.max(endSeg - lens.a, 0), total);
+  if (lens.end < lens.counted) { lens.bb.makeEmpty(); lens.counted = 0; } // scrubbed back
+  const p = lens.slice, v = tmp;
+  for (let i = lens.counted * 6, e = Math.max(lens.end, 1) * 6; i < e; i += 3) lens.bb.expandByPoint(v.set(p[i], p[i + 1], p[i + 2]));
+  lens.counted = lens.end;
+  lens.bb.getCenter(lens.centre);
+  const r = Math.max(LENS_MIN_R, Math.hypot(lens.bb.max.x - lens.bb.min.x, lens.bb.max.z - lens.bb.min.z) / 2 * 1.06 + 2); // corners stay inside the circle
+  Object.assign(lens.camera, { left: -r, right: r, top: r, bottom: -r });
+  lens.camera.position.set(lens.centre.x, lens.centre.y + 500, lens.centre.z);
+  lens.camera.lookAt(lens.centre);
+  lens.camera.updateProjectionMatrix();
+  lens.dirty = true;
+  $("callout-label").textContent = t("layerN", { n: L });
+}
+
+function renderLens() {
+  const el = $("lens");
+  const w = el.clientWidth;
+  if (!w || !lens.planned) return;
+  if (lens.renderer.domElement.width !== Math.round(w * lens.renderer.getPixelRatio())) { lens.renderer.setSize(w, w); lens.dirty = true; }
+  if (!lens.dirty) return;
+  lens.dirty = false;
+  const geo = lens.planned.geometry;
+  lens.renderer.clear();
+  lens.renderer.autoClear = false;
+  lens.laid.visible = false;
+  geo.setDrawRange(0, Infinity);
+  lens.renderer.render(lens.scene, lens.camera);
+  lens.planned.visible = false;
+  lens.laid.visible = true;
+  geo.setDrawRange(0, lens.end * 2);
+  lens.renderer.render(lens.scene, lens.camera);
+  lens.planned.visible = true;
+  lens.renderer.autoClear = true;
+}
+
+// Leader line from the lens edge to the layer in the 3D view.
+function placeLeader() {
+  const on = !$("callout").hidden && lens.planned;
+  $("leader").toggleAttribute("hidden", !on); // SVG elements have no .hidden property
+  if (!on) return;
+  const vr = view.getBoundingClientRect(), lr = $("lens").getBoundingClientRect();
+  const cx = lr.left - vr.left + lr.width / 2, cy = lr.top - vr.top + lr.height / 2, r = lr.width / 2;
+  tmp.copy(lens.centre).project(camera);
+  const tx = ((tmp.x + 1) / 2) * vr.width, ty = ((1 - tmp.y) / 2) * vr.height;
+  const dx = tx - cx, dy = ty - cy, d = Math.hypot(dx, dy) || 1;
+  const line = $("leader-line"), dot = $("leader-dot");
+  line.setAttribute("x1", cx + (dx / d) * r); line.setAttribute("y1", cy + (dy / d) * r);
+  line.setAttribute("x2", tx); line.setAttribute("y2", ty);
+  dot.setAttribute("cx", tx); dot.setAttribute("cy", ty);
+}
 
 // ---------- reveal
 let shownLayer = 0, shownPoint = -1;
@@ -264,51 +413,30 @@ function reveal(p, highlight = true) {
   done.geometry.setDrawRange(0, layerSeg * 2);
   current.geometry.setDrawRange(layerSeg * 2, (end - layerSeg) * 2);
   if (p >= 0) placeHead(point(p));
+  updateLens(layer, end);
   shownLayer = layer;
   shownPoint = p;
   $("layer").value = layer;
   $("layer-val").textContent = `${layer} / ${data.header.layers}`;
-  $("layerz-val").textContent = `${layer}/${data.header.layers}`;
+  $("big").textContent = layer;
+  $("total").textContent = `/ ${data.header.layers}`;
   return layer;
-}
-
-// ---------- 3D-anchored labels (HTML positioned from projected points each frame)
-const tags = {
-  nozzle: { el: $("tag-nozzle"), right: true, at: () => head.position.clone().setY(head.position.y + 30) },
-  layer: {
-    el: $("tag-layer"),
-    at: () => {
-      const b = model?.data.header.bounds;
-      return b && toScene(b.min[0], (b.min[1] + b.max[1]) / 2, 0).setY(head.position.y);
-    },
-  },
-  bed: { el: $("tag-bed"), at: () => new THREE.Vector3(half[0] * 0.85, 0, half[1] * 0.85) },
-  chamber: { el: $("tag-chamber"), right: true, at: () => frame && new THREE.Vector3(frame.fx, frame.top - 12, -frame.fz) },
-};
-const shown = { nozzle: false, layer: false, bed: false, chamber: false };
-const tmp = new THREE.Vector3();
-function placeTags() {
-  const w = view.clientWidth, h = view.clientHeight;
-  for (const [name, tag] of Object.entries(tags)) {
-    const a = shown[name] && tag.at();
-    tag.el.hidden = !a;
-    if (!a) continue;
-    tmp.copy(a).project(camera);
-    const lw = tag.el.offsetWidth, lh = tag.el.offsetHeight, pad = 10;
-    // keep the whole label inside the chamber
-    const x = Math.min(Math.max(((tmp.x + 1) / 2) * w, tag.right ? pad : lw + pad), tag.right ? w - lw - pad : w - pad);
-    const y = Math.min(Math.max(((1 - tmp.y) / 2) * h, lh / 2 + 48), h - lh / 2 - pad); // 48: below the top buttons
-    tag.el.style.transform = `translate(${x}px, ${y}px) translate(${tag.right ? 0 : -100}%, -50%)`;
-  }
 }
 
 function resize() {
   renderer.setSize(view.clientWidth, view.clientHeight);
   camera.aspect = view.clientWidth / view.clientHeight;
   camera.updateProjectionMatrix();
+  if (bed) fitCamera();
 }
 new ResizeObserver(resize).observe(view);
-renderer.setAnimationLoop((time) => { tick(time); controls.update(); renderer.render(scene, camera); placeTags(); });
+renderer.setAnimationLoop((time) => {
+  tick(time);
+  controls.update();
+  renderer.render(scene, camera);
+  renderLens();
+  placeLeader();
+});
 
 // ---------- manual scrubbing vs following the print
 let follow = true, last = null;
@@ -317,7 +445,7 @@ function setFollow(on) {
   if (on) setPlaying(false);
   $("follow").dataset.live = on;
   $("follow").title = t(on ? "followOn" : "followOff");
-  if (last) apply(last); // refreshes the Live/Manual chip; reveals only when following
+  if (last) apply(last); // jumps back to the printer's position when following
 }
 function manualLayer(L) {
   if (!model) return;
@@ -341,7 +469,6 @@ let playing = false, speedIdx = 0, playPos = 0, lastT = 0;
 function setPlaying(on) {
   playing = on && !!model;
   $("play").dataset.playing = playing;
-  $("play").textContent = playing ? "❚❚" : "▶";
   $("play").setAttribute("aria-label", t(playing ? "pause" : "play"));
   if (!playing) return;
   setFollow(false);
@@ -364,19 +491,29 @@ $("speed").addEventListener("click", () => {
 
 // ---------- HUD
 const STATES = { // print_stats.state -> [string key, tone]
-  printing: ["printing", "ok"], paused: ["paused", "warn"], complete: ["complete", "ok"],
+  printing: ["printing", "live"], paused: ["paused", "warn"], complete: ["complete", "ok"],
   cancelled: ["cancelled", "warn"], error: ["error", "bad"], standby: ["standby", "idle"],
 };
 
-function headline(label, tone, sub = "", chip = "") {
+function headline(label, tone, sub = "") {
   document.body.dataset.tone = tone;
-  $("state-label").textContent = `${label}.`;
-  $("chip").textContent = chip;
-  $("chip").hidden = !chip;
+  const plate = $("state-label");
+  if (plate.textContent !== label) { // restart the two-frame step
+    plate.textContent = label;
+    plate.style.animation = "none";
+    void plate.offsetWidth;
+    plate.style.animation = "";
+  }
   $("state-detail").textContent = sub;
 }
 
-const deg = (h) => (h?.temperature == null ? "–" : `${Math.round(h.temperature)}°C`);
+function heater(id, h, withTarget = true) {
+  const val = $(`${id}-val`);
+  val.textContent = h?.temperature == null ? "–" : `${Math.round(h.temperature)}°`;
+  const heating = withTarget && h?.target > 0 && Math.abs(h.temperature - h.target) > 2;
+  $(`part-${id}`).classList.toggle("heating", heating);
+  if (withTarget) $(`${id}-target`).textContent = heating ? `→ ${Math.round(h.target)}°` : "";
+}
 const prettyName = (fn) => fn.split("/").pop().replace(/\.gcode$/i, "").replace(/_/g, " ");
 
 function remaining(ps, vs, m) {
@@ -392,12 +529,13 @@ function hms(sec) {
   const m = Math.round(sec / 60), h = Math.floor(m / 60);
   return h ? t("hm", { h, m: m % 60 }) : t("m", { m });
 }
+const clock = (sec) => new Date(Date.now() + sec * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
-function progress(label, pct, left) {
+function progress(label, pct, left, layerText = "") {
   $("prog-label").textContent = label;
   $("prog-left").textContent = left;
   $("prog-fill").style.width = `${pct}%`;
-  $("mini").textContent = left ? `${label} · ${left}` : label; // embed mode status pill
+  $("mini").textContent = [layerText, left].filter(Boolean).join(" · "); // embed mode status line
 }
 
 // ---------- live state
@@ -407,6 +545,14 @@ async function fetchModel(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.arrayBuffer();
+}
+
+function showModel(on) {
+  if (model) model.done.visible = model.current.visible = on; // never show a stale model
+  if ($("callout").hidden === on) {
+    $("callout").hidden = !on;
+    if (bed) fitCamera(); // make room for the callout, or give it back
+  }
 }
 
 async function apply(s) {
@@ -424,17 +570,23 @@ async function apply(s) {
       loading = false;
     }
   }
+  const colors = m?.colors ?? [];
+  if (colors.join() !== filament.join()) {
+    filament = colors;
+    if (model) paint(model);
+  }
   const st = s.status, ps = st.print_stats ?? {}, vs = st.virtual_sdcard ?? {};
   const current = !!model && modelId === m?.id;
-  if (model) model.done.visible = model.current.visible = current; // never show a stale model
+  showModel(current);
 
   // active extruder (tool changers: extruder1, …), bed and chamber only when the printer has them
   const ext = st[st.toolhead?.extruder] ?? st.extruder;
   const chamberKey = Object.keys(st).find((k) => /chamber/i.test(k));
-  $("nozzle-val").textContent = deg(ext);
-  $("bed-val").textContent = deg(st.heater_bed);
-  $("chamber-val").textContent = deg(st[chamberKey]);
-  Object.assign(shown, { nozzle: current, layer: current, bed: !!st.heater_bed, chamber: !!chamberKey });
+  heater("nozzle", ext);
+  heater("bed", st.heater_bed);
+  $("part-bed").hidden = !st.heater_bed;
+  heater("chamber", st[chamberKey], false);
+  $("part-chamber").hidden = !chamberKey;
 
   const info = ps.info ?? {};
   let layerNow = info.total_layer ? [info.current_layer, info.total_layer] : null;
@@ -442,7 +594,12 @@ async function apply(s) {
     layerNow = [layerOf(model.data.layerStarts, Math.max(pointAt(model.data.offsets, vs.file_position), 0)),
       model.data.header.layers];
   }
-  $("counter").textContent = layerNow ? `${String(layerNow[0]).padStart(3, "0")} / ${layerNow[1]}` : "";
+  if (!current) { // nothing drawn yet: the numeral shows the printer's own layer, or a dash
+    $("big").textContent = layerNow ? layerNow[0] : "–";
+    $("total").textContent = layerNow ? `/ ${layerNow[1]}` : "";
+  }
+  const layerText = layerNow ? `${layerNow[0]} / ${layerNow[1]}` : "";
+  $("part-ends").hidden = true;
 
   if (!s.connected) { progress(t("offline"), 0, ""); return headline(t("offline"), "bad", t("printerDown")); }
   if (s.klippy !== "ready") { progress("Klipper", 0, ""); return headline("Klipper", "bad", t("klippyWait", { state: s.klippy })); }
@@ -452,15 +609,19 @@ async function apply(s) {
   const sub = ps.message || (m?.error ? t("modelError", { error: m.error })
     : !m ? t("noPrint") : !current ? t("preparing") : prettyName(m.filename));
   const active = ps.state === "printing" || ps.state === "paused";
-  headline(label, tone, sub, !active ? "" : t(follow ? "live" : "manual"));
+  headline(label, tone, sub);
 
   const pct = ps.state === "complete" ? 100 : Math.round(100 * (vs.progress ?? 0));
   const left = active ? remaining(ps, vs, m) : null;
-  progress(`${label} · ${pct} %`, pct,
-    left != null ? t("left", { time: hms(left) }) : ps.state === "complete" ? hms(ps.print_duration ?? 0) : "");
+  if (left != null) {
+    $("ends-val").textContent = clock(left);
+    $("part-ends").hidden = false;
+  }
+  progress(`${pct} %`, pct,
+    left != null ? t("left", { time: hms(left) }) : ps.state === "complete" ? hms(ps.print_duration ?? 0) : "", layerText);
 
   if (current && follow) {
-    // finished or idle: whole model in blue; otherwise stop exactly where the head is
+    // finished or idle: the whole model in ink; otherwise stop exactly where the head is
     const whole = ps.state === "complete" || ps.state === "standby";
     if (whole) reveal(model.data.header.points - 1, false);
     else if (vs.file_position != null) reveal(pointAt(model.data.offsets, vs.file_position));
@@ -491,8 +652,9 @@ if (src) {
       const b = data.header.bounds; // no printer: fit a plate around the print
       if (b) setBed({ shape: "rect", min: [Math.min(0, b.min[0] - 10), Math.min(0, b.min[1] - 10)],
         max: [Math.max(256, b.max[0] + 10), Math.max(256, b.max[1] + 10)], height: Math.max(256, b.max[2] + 20) });
+      filament = data.header.colors ?? [];
       setModel(data);
-      shown.nozzle = shown.layer = true;
+      showModel(true);
       reveal(data.header.points - 1, false);
       headline(t("preview"), "idle", src.split("/").pop());
     })

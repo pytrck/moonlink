@@ -110,6 +110,14 @@ class OtherSlicers(unittest.TestCase):
             for got, w in zip(mm(m, i), want):
                 self.assertAlmostEqual(got, w, delta=0.02)
 
+    def test_tool_changes(self):
+        h, *_ = parse_text(b"T0\nG1 X1 Y1 Z0.2\nG1 X5 E1\nT1 ; swap\nT2\nG1 X1 E1\n"
+                           b"TIMELAPSE_TAKE_FRAME\nG1 X5 E1\nT0\nG1 X1 E1\n")
+        self.assertEqual(h["tools"], [[2, 2], [4, 0]])  # T1 overridden by T2 before any move
+        self.assertEqual(parse_text(b"G1 X1 Y1\nG1 X5 E1\n")[0]["tools"], [])
+        self.assertEqual(parse_text(b"G1 X1 E1\n; filament_colour = #323232;#E8351E\n")[0]["colors"],
+                         ["#323232", "#E8351E"])
+
 
 @unittest.skipUnless(os.path.exists(SAMPLE), "testdata/cc2_sample.gcode missing")
 class RealCC2(unittest.TestCase):

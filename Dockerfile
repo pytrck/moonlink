@@ -5,6 +5,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY gcode.py server.py ./
 COPY web ./web
 ENV PORT=8765 CACHE_DIR=/data PYTHONUNBUFFERED=1
+RUN useradd --system --uid 10001 moonlink && mkdir -p /data && chown moonlink /data
+USER moonlink
 VOLUME /data
 EXPOSE 8765
 HEALTHCHECK --interval=60s --timeout=5s \

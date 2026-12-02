@@ -218,7 +218,8 @@ class Hub:
             if self.model and self.model["id"] == key:
                 return
             m = {"id": key, "filename": filename, "ready": path.exists(), "error": None,
-                 "estimated_time": meta.get("estimated_time")}  # slicer estimate, seconds
+                 "estimated_time": meta.get("estimated_time"),  # slicer estimate, seconds
+                 "colors": meta.get("filament_colors") or []}  # slicer filament colours, "#rrggbb" per tool
             self.model = m
             await self.broadcast()
             if m["ready"]:
@@ -322,8 +323,15 @@ async def lifecycle(app):
     await session.close()
 
 
+async def revalidate_static(request, response):
+    # Browsers otherwise cache /web heuristically and keep serving the old viewer after an update.
+    if request.path.startswith("/web/"):
+        response.headers.setdefault("Cache-Control", "no-cache")
+
+
 def make_app():
     app = web.Application()
+    app.on_response_prepare.append(revalidate_static)
     app["hub"] = Hub()
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get("/", index)
