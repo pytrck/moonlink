@@ -81,12 +81,25 @@
   #leader circle { fill: var(--cobalt); }
   .callout { position: absolute; top: var(--pad); right: var(--pad); width: clamp(120px, 15vw, 200px); pointer-events: none; }
   .callout[hidden], #leader[hidden] { display: none; }
+  /* loading card while the print's G-code becomes a 3D model */
+  .prep { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(340px, calc(100% - 2 * var(--pad)));
+    box-sizing: border-box; padding: 18px 20px 16px; background: var(--plate); border: var(--line) solid var(--ink); }
+  .prep[hidden] { display: none; }
+  .prep p { margin: 0; }
+  .prep-title { font-weight: 700; font-size: 17px; }
+  .prep-file { margin-top: 4px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prep-track { position: relative; margin-top: 16px; height: 6px; background: var(--rule); overflow: hidden; }
+  #prep-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--cobalt); }
+  .prep[data-busy] #prep-fill { width: 28%; animation: prep-busy 1.4s linear infinite; }
+  @keyframes prep-busy { from { left: -28%; } to { left: 100%; } }
+  @media (prefers-reduced-motion: reduce) { .prep[data-busy] #prep-fill { animation: none; width: 100%; opacity: .45; } }
+  .prep-step { margin-top: 8px; font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
   .lens { aspect-ratio: 1; border: var(--line) solid var(--ink); border-radius: 50%; overflow: hidden; background: var(--sheet); }
   .lens canvas { display: block; width: 100%; height: 100%; }
   .callout p { margin: 8px 0 0; text-align: center; font-weight: 700; }
   #legend { position: absolute; left: var(--pad); top: var(--pad); margin: 0; padding: 6px 8px; background: var(--sheet); /* opaque: the frame passes behind */ list-style: none; display: grid; gap: 4px;
     max-height: 50%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
-  #legend[hidden] { display: none; }
+  #legend[hidden] { display: none !important; } /* beats the layout rules below that set display */
   #legend li { display: flex; align-items: center; gap: 8px; }
   #legend li::before { content: ""; width: 10px; height: 10px; background: var(--c); }
 
@@ -175,6 +188,7 @@
   <section class="stage" data-i18n-aria="device">
     <div id="view">
       <svg id="leader" hidden aria-hidden="true"><line id="leader-line"/><circle id="leader-dot" r="4"/></svg>
+      <div class="prep" id="prep" hidden role="status"><p class="prep-title" data-i18n="prepTitle"></p><p class="prep-file" id="prep-file"></p><div class="prep-track"><div id="prep-fill"></div></div><p class="prep-step" id="prep-step"></p></div>
       <div class="callout" id="callout" hidden><div class="lens" id="lens"></div><p id="callout-label"></p></div>
     </div>
     <ul id="legend" hidden data-i18n-aria="legend"></ul>

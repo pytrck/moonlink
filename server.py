@@ -217,9 +217,13 @@ class Hub:
             path = model_path(key)
             if self.model and self.model["id"] == key:
                 return
-            m = {"id": key, "filename": filename, "ready": path.exists(), "error": None,
+            ready = path.exists()
+            m = {"id": key, "filename": filename, "ready": ready, "error": None,
                  "estimated_time": meta.get("estimated_time"),  # slicer estimate, seconds
-                 "colors": meta.get("filament_colors") or []}  # slicer filament colours, "#rrggbb" per tool
+                 "colors": meta.get("filament_colors") or [],  # slicer filament colours, "#rrggbb" per tool
+                 # progress for the viewer's loading card: downloading -> parsing -> ready
+                 "stage": None if ready else "downloading", "bytes": 0, "size": meta.get("size"),
+                 "model_size": path.stat().st_size if ready else None}
             self.model = m
             await self.broadcast()
             if m["ready"]:
@@ -228,11 +232,23 @@ class Hub:
             tmp = CACHE / f"{key}.gcode.part"
             try:
                 log.info("downloading %s", filename)
-                await download(s, filename, tmp)
+                last = 0.0
+
+                async def on_progress(n):
+                    nonlocal last
+                    m["bytes"] = n
+                    now = asyncio.get_running_loop().time()
+                    if now - last >= 0.5:  # twice a second is plenty for a progress bar
+                        last = now
+                        await self.broadcast()
+
+                await download(s, filename, tmp, on_progress)
                 log.info("parsing %s", filename)
+                m["stage"] = "parsing"
+                await self.broadcast()
                 model = await asyncio.to_thread(gcode.parse, tmp)
                 await asyncio.to_thread(write_cached, model, path)
-                m["ready"] = True
+                m.update(ready=True, stage=None, model_size=path.stat().st_size)
                 log.info("model %s ready: %d points", key, model[0]["points"])
             finally:
                 tmp.unlink(missing_ok=True)
@@ -244,7 +260,7 @@ class Hub:
         await self.broadcast()
 
 
-async def download(session, filename, dest):
+async def download(session, filename, dest, on_progress=None):
     loop = asyncio.get_running_loop()
     async with session.get(f"{MOONRAKER}/server/files/gcodes/{quote(filename)}") as r:
         r.raise_for_status()
@@ -253,6 +269,8 @@ async def download(session, filename, dest):
             async for chunk in r.content.iter_chunked(64 * 1024):
                 f.write(chunk)
                 n += len(chunk)
+                if on_progress:
+                    await on_progress(n)
                 ahead = n / DOWNLOAD_RATE - (loop.time() - t0)
                 if ahead > 0:
                     await asyncio.sleep(ahead)

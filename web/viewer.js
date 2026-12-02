@@ -103,30 +103,48 @@ function buildRig(b) {
   placeHead(toScene(center[0], center[1], b.height * 0.75));
 }
 
-// Fit the whole rig in view at any aspect: keep the 3/4 angle, set the distance from its bounding sphere.
-// While the detail callout shows, fit into the larger free area left of it or below it, and shift
-// the picture there with a view offset, so the frame never runs behind the lens.
+// Fit the whole rig in view at any aspect, keeping the 3/4 angle: project the rig's bounding box,
+// find the distance where it just fits, and centre it with a view offset. While the detail callout
+// shows, fit into the larger free area left of it or below it, so the frame never runs behind the lens.
 const VIEW_DIR = new THREE.Vector3(430, 230, 520).normalize();
+const FIT_MARGIN = 0.9; // share of the free area the rig may fill; leaves room as it auto-rotates
 function fitCamera() {
-  const w = 2 * (frame?.fx ?? half[0]), d = 2 * (frame?.fz ?? half[1]), h = frame?.top ?? bed.height;
-  const r = 0.5 * Math.hypot(w, h, d) * 0.76; // 0.76: the sphere overstates a box seen from a corner
   const W = view.clientWidth, H = view.clientHeight;
+  if (!W || !H) return;
+  const fx = (frame?.fx ?? half[0]) + 4, fz = (frame?.fz ?? half[1]) + 4, top = frame?.top ?? bed.height;
   let y0 = 0, sw = W, sh = H;
   const co = $("callout");
-  if (!co.hidden && W && H) {
+  if (!co.hidden) {
     const v = view.getBoundingClientRect(), c = co.getBoundingClientRect(), gap = c.top - v.top;
     const left = c.left - v.left - gap, below = v.bottom - c.bottom - gap;
     if (Math.min(left, H) >= Math.min(W, below)) sw = left;
     else { y0 = H - below; sh = below; }
   }
-  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-  const vfov = 2 * Math.atan(tv * sh / H), hfov = 2 * Math.atan(tv * camera.aspect * sw / W);
-  const dist = r / Math.sin(Math.min(vfov, hfov) / 2);
-  if (W && H) camera.setViewOffset(W, H, W / 2 - sw / 2, H / 2 - (y0 + sh / 2), W, H);
-  controls.target.set(0, h * 0.42, 0);
-  camera.position.copy(VIEW_DIR).multiplyScalar(dist).add(controls.target);
-  controls.minDistance = dist * 0.4;
-  controls.maxDistance = dist * 3;
+  const target = controls.target.set(0, top * 0.42, 0);
+  const corners = [];
+  for (const x of [-fx, fx]) for (const y of [-12, top - 8]) for (const z of [-fz, fz]) corners.push(new THREE.Vector3(x, y, z));
+  camera.clearViewOffset();
+  const pv = new THREE.Vector3();
+  const extent = (dist) => { // projected box of the rig, in pixels: [width, height, centre x, centre y]
+    camera.position.copy(VIEW_DIR).multiplyScalar(dist).add(target);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    let x0 = Infinity, x1 = -Infinity, ya = Infinity, yb = -Infinity;
+    for (const c of corners) {
+      const p = pv.copy(c).project(camera);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); ya = Math.min(ya, p.y); yb = Math.max(yb, p.y);
+    }
+    return [(x1 - x0) * W / 2, (yb - ya) * H / 2, (x0 + x1 + 2) * W / 4, (2 - ya - yb) * H / 4];
+  };
+  let lo = 10, hi = 50000; // bisect the distance; the box shrinks as the camera backs off
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2, [ew, eh] = extent(mid);
+    if (ew <= sw * FIT_MARGIN && eh <= sh * FIT_MARGIN) hi = mid; else lo = mid;
+  }
+  const [, , cx, cy] = extent(hi);
+  camera.setViewOffset(W, H, cx - sw / 2, cy - (y0 + sh / 2), W, H);
+  controls.minDistance = hi * 0.4;
+  controls.maxDistance = hi * 3;
   controls.update();
 }
 
@@ -545,10 +563,45 @@ function progress(label, pct, left, layerText = "") {
 // ---------- live state
 let modelId = null, loading = false;
 
-async function fetchModel(url) {
+async function fetchModel(url, onProgress) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${r.status} ${url}`);
-  return r.arrayBuffer();
+  if (!onProgress || !r.body) return r.arrayBuffer();
+  const reader = r.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) { // count decoded bytes as they arrive, for the loading card
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    n += value.length;
+    onProgress(n);
+  }
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out.buffer;
+}
+
+// Loading card: server download -> server parse -> browser download, with real byte counts.
+let loadBytes = null;
+function prep(m, current) {
+  const on = !!m && !m.error && !current;
+  $("prep").hidden = !on;
+  if (!on) return;
+  const mb = (b) => (b / 1048576).toFixed(1);
+  let step, share = null;
+  if (loadBytes != null) {
+    share = m.model_size ? loadBytes / m.model_size : null;
+    step = t("prepLoad", { done: mb(loadBytes), total: m.model_size ? mb(m.model_size) : "?" });
+  } else if (m.stage === "downloading") {
+    share = m.size ? m.bytes / m.size : null;
+    step = m.size ? t("prepDownload", { done: mb(m.bytes), total: mb(m.size) }) : t("prepDownloadNoSize", { done: mb(m.bytes) });
+  } else if (m.stage === "parsing") step = t("prepParse");
+  else step = t("prepWait");
+  $("prep-file").textContent = prettyName(m.filename);
+  $("prep-step").textContent = step;
+  $("prep").toggleAttribute("data-busy", share == null);
+  $("prep-fill").style.width = share == null ? "" : `${Math.min(100, share * 100).toFixed(1)}%`;
 }
 
 function showModel(on) {
@@ -566,12 +619,15 @@ async function apply(s) {
   if (m?.ready && m.id !== modelId && !loading) {
     loading = true;
     try {
-      setModel(readMlnk(await fetchModel(`/api/model/${m.id}.mlnk`)));
+      loadBytes = 0;
+      prep(m, false);
+      setModel(readMlnk(await fetchModel(`/api/model/${m.id}.mlnk`, (n) => { loadBytes = n; prep(m, false); })));
       modelId = m.id;
     } catch (err) {
       m.error = t("loadFailed", { error: err.message });
     } finally {
       loading = false;
+      loadBytes = null;
     }
   }
   const colors = m?.colors ?? [];
@@ -582,6 +638,7 @@ async function apply(s) {
   const st = s.status, ps = st.print_stats ?? {}, vs = st.virtual_sdcard ?? {};
   const current = !!model && modelId === m?.id;
   showModel(current);
+  if (!loading) prep(m, current);
 
   // active extruder (tool changers: extruder1, …), bed and chamber only when the printer has them
   const ext = st[st.toolhead?.extruder] ?? st.extruder;

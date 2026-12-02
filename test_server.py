@@ -102,6 +102,30 @@ class Prune(unittest.TestCase):
                              [f"{i:016x}{s}" for i in (2, 3) for s in (".mlnk", ".mlnk.gz")])
 
 
+class Download(unittest.IsolatedAsyncioTestCase):
+    async def test_reports_progress_up_to_the_file_size(self):
+        from aiohttp import web, ClientSession
+        from aiohttp.test_utils import TestServer
+        import tempfile
+        from pathlib import Path
+        body = bytes(200 * 1024)
+        app = web.Application()
+        app.router.add_get("/server/files/gcodes/{name}", lambda r: web.Response(body=body))
+        async with TestServer(app) as ts, ClientSession() as session:
+            old, server.MOONRAKER = server.MOONRAKER, str(ts.make_url("")).rstrip("/")
+            seen = []
+
+            async def on_progress(n):
+                seen.append(n)
+            try:
+                with tempfile.TemporaryDirectory() as d:
+                    await server.download(session, "a.gcode", Path(d) / "a", on_progress)
+            finally:
+                server.MOONRAKER = old
+        self.assertEqual(seen[-1], len(body))
+        self.assertEqual(seen, sorted(seen))
+
+
 class OnStatus(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.hub = server.Hub()
