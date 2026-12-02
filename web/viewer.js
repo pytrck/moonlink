@@ -16,7 +16,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 view.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(30, 1, 1, 20000);
+const camera = new THREE.PerspectiveCamera(30, 1, 10, 20000); // near 10 mm: depth precision for lines that sit close together
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, {
   enableDamping: true, autoRotate: true, autoRotateSpeed: 0.5, enablePan: false, maxPolarAngle: Math.PI * 0.49,
@@ -66,7 +66,7 @@ function buildRig(b) {
     half = [r, r];
     drawn(rig, new THREE.CylinderGeometry(r, r, 4, 96), PLATE, INK, 0, -2, 0);
     drawn(rig, new THREE.CylinderGeometry(r + 14, r + 14, 8, 96), SHEET, DIM, 0, -8, 0);
-    const grid = new THREE.PolarGridHelper(r, 12, 6, 96, GRID, GRID);
+    const grid = new THREE.PolarGridHelper(r - 1, 12, 6, 96, GRID, GRID); // 1 mm inside the ink rim, see rect grid
     grid.position.y = 0.1;
     rig.add(grid);
     for (const a of [90, 210, 330]) {
@@ -86,10 +86,14 @@ function buildRig(b) {
     }
     box(rig, w + 24, 8, d + 24, SHEET, DIM, 0, -8, 0); // bed carrier
     box(rig, w, 4, d, PLATE, INK, 0, -2, 0); // build plate
-    const grid = new THREE.GridHelper(1, 16, GRID, GRID);
-    grid.scale.set(w, 1, d);
-    grid.position.y = 0.1;
-    rig.add(grid);
+    // inner grid lines only: a border would sit on the plate's ink edge and flicker against it
+    const pts = [];
+    for (let i = 1; i < 16; i++) {
+      const x = -w / 2 + (w * i) / 16, z = -d / 2 + (d * i) / 16;
+      pts.push(x, 0.1, -d / 2, x, 0.1, d / 2, -w / 2, 0.1, z, w / 2, 0.1, z);
+    }
+    const gg = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    rig.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: GRID })));
     frame = {
       fx, fz, top,
       beams: [box(rig, 2 * fx, 8, 10, SHEET, INK), box(rig, 8, 8, 2 * fz, SHEET, INK, -fx), box(rig, 8, 8, 2 * fz, SHEET, INK, fx)],
