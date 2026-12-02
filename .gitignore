@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+cache/
+testdata/
+*.mlnk
+*.mlnk.gz
+.env
+.DS_Store
+# personal planning and deploy notes
+PLAN.md

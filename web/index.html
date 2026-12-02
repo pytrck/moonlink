@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MoonLink</title>
+<script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";</script>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MoonLink">
+<meta name="theme-color" content="#efede5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121317" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #efede5; --ink: #101114; --muted: #6f6d66; --track: #d8d5cb;
+    --blue: #5aaef2; --orange: #f07a30; --warn: #e8a13a; --bad: #e2554a;
+    --shell: #0c0d10; --chamber: #1b1e25; --edge: #2c303a; --label: #8d93a0;
+    --sans: "Inter Tight", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    --tone: var(--blue);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121317; --ink: #ecebe6; --muted: #9a988f; --track: #2a2c33; }
+  }
+  body[data-tone=warn] { --tone: var(--warn); }
+  body[data-tone=bad] { --tone: var(--bad); }
+  body[data-tone=idle] { --tone: var(--muted); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+  body { overflow-x: hidden; }
+
+  .top { display: flex; justify-content: space-between; align-items: center;
+    padding: max(20px, env(safe-area-inset-top)) clamp(16px, 3vw, 36px) 0;
+    font: 500 15px var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--tone); }
+  #counter { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(24px, 4vw, 64px);
+    align-items: center; padding: 16px clamp(16px, 3vw, 36px) 32px; min-height: calc(100svh - 60px); }
+  .hud { max-width: 640px; }
+  h1 { margin: 0; font-weight: 800; font-size: clamp(44px, 6.4vw, 104px); line-height: .98; letter-spacing: -.045em; }
+  #chip { display: inline-block; margin-top: .06em; padding: 0 .14em; background: var(--blue); color: #101114; }
+  #chip[hidden] { display: none; }
+  body:not([data-tone=ok]) #chip { background: var(--track); color: var(--ink); }
+  #state-detail { margin: 28px 0 0; color: var(--muted); font-size: clamp(18px, 1.9vw, 28px); font-weight: 500;
+    overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .progress { margin-top: clamp(32px, 6vh, 72px); }
+  .progress-row { display: flex; justify-content: space-between; gap: 16px;
+    font: 500 clamp(13px, 1.2vw, 18px) var(--mono); letter-spacing: .14em; text-transform: uppercase; }
+  .bar { margin-top: 14px; height: 10px; border-radius: 99px; background: var(--track); overflow: hidden; }
+  #prog-fill { height: 100%; width: 0; border-radius: 99px; background: var(--ink); transition: width .6s ease; }
+
+  .device { position: relative; justify-self: center; width: min(100%, 620px); }
+  .halo { position: absolute; width: 118%; aspect-ratio: 1; left: -14%; top: 50%; transform: translateY(-50%);
+    border-radius: 50%; background: var(--blue); }
+  .shell { position: relative; background: var(--shell); border-radius: clamp(28px, 4vw, 48px);
+    padding: clamp(18px, 3vw, 34px); padding-bottom: clamp(14px, 2vw, 22px); }
+  #view { position: relative; aspect-ratio: 5 / 5.6; border-radius: clamp(14px, 2vw, 24px); overflow: hidden;
+    background: linear-gradient(155deg, #222630 0%, var(--chamber) 55%); border: 1px solid var(--edge); }
+  #view canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+  #view canvas:active { cursor: grabbing; }
+
+  .tag { position: absolute; left: 0; top: 0; display: flex; align-items: center; pointer-events: none; will-change: transform; }
+  .tag[hidden] { display: none; }
+  .tag > div { padding: 5px 9px 6px; border-radius: 10px; background: rgba(12, 13, 16, .72); }
+  .tag small { display: block; font: 500 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--label); }
+  .tag b { display: block; font: 800 clamp(20px, 2.6vw, 32px)/1.05 var(--sans); letter-spacing: -.02em; }
+  .tag i { position: relative; width: clamp(20px, 3vw, 44px); height: 2px; margin-left: 8px; background: currentColor; }
+  .tag i::after { content: ""; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  #tag-nozzle { color: var(--orange); flex-direction: row-reverse; }
+  #tag-nozzle i { margin: 0 8px 0 0; }
+  #tag-nozzle i::after { right: auto; left: -4px; }
+  #tag-layer { color: var(--blue); }
+  #tag-bed, #tag-chamber { color: #f4f2ec; }
+  #tag-chamber i { margin: 0 8px 0 0; }
+  #tag-chamber { flex-direction: row-reverse; }
+  #tag-chamber i::after { right: auto; left: -4px; }
+
+  #color-mode { position: absolute; top: 12px; right: 12px; z-index: 1; padding: 6px 11px; border: 1px solid var(--edge);
+    border-radius: 999px; background: rgba(12, 13, 16, .72); color: #c9ccd3; cursor: pointer;
+    font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+  #legend { position: absolute; left: 12px; bottom: 12px; z-index: 1; margin: 0; padding: 8px 10px; list-style: none;
+    display: grid; gap: 3px; max-height: 48%; overflow: auto; border-radius: 10px; background: rgba(12, 13, 16, .72);
+    color: #c9ccd3; font: 500 11px var(--mono); }
+  #legend[hidden] { display: none; }
+  #legend li::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px;
+    border-radius: 3px; background: var(--c); vertical-align: -1px; }
+  .ctl { flex: none; height: 30px; min-width: 30px; padding: 0 8px; border: 0; border-radius: 9px;
+    background: #2b2f38; color: var(--blue); cursor: pointer; font: 700 13px var(--mono); }
+  .ctl:focus-visible, #color-mode:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  #play[data-playing=true] { background: var(--blue); color: #101114; }
+
+  .dock { display: flex; align-items: center; gap: 12px; margin-top: clamp(14px, 2vw, 22px);
+    padding: 14px 18px; border-radius: 18px; background: #16181d; }
+  #follow { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 50%;
+    background: #4a4f5c; cursor: pointer; }
+  #follow[data-live=true] { background: var(--blue); box-shadow: 0 0 0 4px rgba(90, 174, 242, .22); }
+  #follow:focus-visible, #layer:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+  #layer { flex: 1; min-width: 0; height: 24px; margin: 0; background: none; appearance: none; cursor: pointer; }
+  #layer::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: #2b2f38; }
+  #layer::-moz-range-track { height: 6px; border-radius: 99px; background: #2b2f38; }
+  #layer::-webkit-slider-thumb { appearance: none; width: 34px; height: 12px; margin-top: -3px; border-radius: 99px; background: var(--blue); }
+  #layer::-moz-range-thumb { width: 34px; height: 12px; border: 0; border-radius: 99px; background: var(--blue); }
+  #layer-val { flex: none; min-width: 84px; text-align: right; color: var(--label);
+    font: 500 13px var(--mono); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; min-height: 0; gap: 28px; }
+    .device { width: min(100%, 520px); margin: 0 auto; }
+    .halo { width: 104%; left: -2%; }
+    #state-detail { margin-top: 14px; }
+    .dock { gap: 10px; padding: 12px 14px; }
+    #layer-val { min-width: 64px; font-size: 12px; }
+    .progress { margin-top: 24px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #prog-fill { transition: none; } }
+
+  /* ?embed=1: just the printer window, for Mainsail's "HTML Iframe" webcam panel */
+  #mini { display: none; }
+  html[data-embed] body { background: var(--shell); }
+  html[data-embed] .top, html[data-embed] .hud, html[data-embed] .halo { display: none; }
+  html[data-embed] main { display: block; min-height: 0; padding: 0; }
+  html[data-embed] .device { width: 100%; }
+  html[data-embed] .shell { display: flex; flex-direction: column; height: 100vh; padding: 8px; border-radius: 0; }
+  html[data-embed] #view { flex: 1; aspect-ratio: auto; min-height: 0; border-radius: 12px; }
+  html[data-embed] .dock { margin-top: 8px; padding: 8px 12px; border-radius: 12px; }
+  html[data-embed] #mini { display: flex; align-items: center; gap: 8px; position: absolute; top: 12px; left: 12px; z-index: 1;
+    padding: 6px 11px; border-radius: 999px; background: rgba(12, 13, 16, .72); color: #e8e6df;
+    font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+  html[data-embed] #mini::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.js",
+  "three/addons/": "./vendor/"
+} }
+</script>
+</head>
+<body data-tone="idle">
+<header class="top"><span class="brand">MoonLink</span><span id="counter"></span></header>
+<main>
+  <section class="hud" aria-live="polite">
+    <h1><span id="state-label">…</span><br><span id="chip" hidden></span></h1>
+    <p id="state-detail"></p>
+    <div class="progress">
+      <div class="progress-row"><span id="prog-label">–</span><span id="prog-left"></span></div>
+      <div class="bar"><div id="prog-fill"></div></div>
+    </div>
+  </section>
+  <section class="device" data-i18n-aria="device">
+    <div class="halo"></div>
+    <div class="shell">
+      <div id="view">
+        <div id="mini" aria-live="polite"></div>
+        <button id="color-mode" data-i18n="colorsLayers" data-i18n-title="colorsTitle"></button>
+        <ul id="legend" hidden data-i18n-aria="legend"></ul>
+        <div class="tag" id="tag-nozzle" hidden><div><small data-i18n="nozzle"></small><b id="nozzle-val">–</b></div><i></i></div>
+        <div class="tag" id="tag-layer" hidden><div><small data-i18n="layer"></small><b id="layerz-val">–</b></div><i></i></div>
+        <div class="tag" id="tag-bed" hidden><div><small data-i18n="bed"></small><b id="bed-val">–</b></div><i></i></div>
+        <div class="tag" id="tag-chamber" hidden><div><small data-i18n="chamber"></small><b id="chamber-val">–</b></div><i></i></div>
+      </div>
+      <div class="dock">
+        <button id="follow" data-i18n-aria="followAria"></button>
+        <button id="play" class="ctl" data-i18n-aria="play">▶</button>
+        <input id="layer" type="range" min="0" max="0" value="0" data-i18n-aria="scrub">
+        <output id="layer-val">–</output>
+        <button id="speed" class="ctl" data-i18n-title="speed">1×</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

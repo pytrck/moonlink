@@ -1,0 +1,16 @@
+services:
+  moonlink:
+    build: .
+    container_name: moonlink
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8765}:8765"
+    environment:
+      MOONRAKER_URL: ${MOONRAKER_URL:?set MOONRAKER_URL in .env (see .env.example)}
+      MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
+      BED_SIZE: ${BED_SIZE:-}
+      CACHE_KEEP: ${CACHE_KEEP:-20}
+    volumes:
+      - ./cache:/data
+    labels:
+      com.centurylinklabs.watchtower.enable: "false" # built locally, nothing to pull

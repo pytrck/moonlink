@@ -1,0 +1,9 @@
+.venv
+cache
+testdata
+__pycache__
+*.pyc
+.env
+.git
+.github
+PLAN.md

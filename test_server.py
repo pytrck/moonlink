@@ -1,0 +1,135 @@
+import unittest
+
+import server
+
+
+class Merge(unittest.TestCase):
+    def test_nested_delta(self):
+        s = {"print_stats": {"state": "printing", "info": {"current_layer": 8, "total_layer": 646}}}
+        server.merge(s, {"print_stats": {"info": {"current_layer": 9}}})
+        self.assertEqual(s["print_stats"], {"state": "printing",
+                                            "info": {"current_layer": 9, "total_layer": 646}})
+
+
+CC2_SETTINGS = {  # trimmed configfile.settings from an Elegoo Centauri Carbon 2
+    "printer": {"kinematics": "corexy", "max_velocity": 500.0},
+    "bed_mesh": {"mesh_min": [10.0, 10.0], "mesh_max": [246.0, 246.0]},
+}
+CC2_TOOLHEAD = {"axis_minimum": [-2.0, -2.0, -4.0, 0.0], "axis_maximum": [256.5, 270.0, 258.0, 0.0]}
+
+
+class PrinterInfo(unittest.TestCase):
+    def test_cc2_plate_from_mesh_not_travel_limits(self):
+        self.assertEqual(server.printer_info(CC2_SETTINGS, CC2_TOOLHEAD),
+                         {"kinematics": "corexy", "shape": "rect", "min": [0.0, 0.0],
+                          "max": [256.0, 256.0], "height": 258.0})
+
+    def test_no_mesh_uses_travel_limits(self):
+        info = server.printer_info({"printer": {"kinematics": "cartesian"}},
+                                   {"axis_minimum": [0, -5, 0], "axis_maximum": [220, 220, 250]})
+        self.assertEqual((info["min"], info["max"], info["height"]), ([0, 0.0], [220, 220], 250))
+
+    def test_delta_is_round(self):
+        info = server.printer_info({"printer": {"kinematics": "delta", "print_radius": 100.0}},
+                                   {"axis_minimum": [-100, -100, -5], "axis_maximum": [100, 100, 300]})
+        self.assertEqual((info["shape"], info["radius"], info["height"]), ("circle", 100.0, 300))
+
+    def test_bed_size_override(self):
+        info = server.printer_info(CC2_SETTINGS, CC2_TOOLHEAD, "300x200x400")
+        self.assertEqual((info["max"], info["height"]), ([300.0, 200.0], 400.0))
+
+    def test_subscription_picks_heaters_that_exist(self):
+        objs = server.subscription_objects(
+            ["extruder", "extruder1", "heater_bed", "temperature_sensor chamber",
+             "temperature_host mainboard", "heater_fan extruder", "fan"])
+        self.assertEqual(set(objs) - set(server.BASE_OBJECTS),
+                         {"extruder", "extruder1", "heater_bed", "temperature_sensor chamber"})
+        self.assertNotIn("heater_bed", server.subscription_objects(["extruder"]))
+
+
+class FakeMoonraker:
+    """Answers the hub's JSON-RPC calls the way Moonraker does."""
+
+    def __init__(self, hub, ready=True):
+        self.hub, self.ready, self.calls = hub, ready, []
+
+    async def send_json(self, msg):
+        self.calls.append(msg["method"])
+        if not self.ready:
+            reply = {"error": {"message": "Klippy Host not connected"}, "id": msg["id"]}
+        elif msg["method"] == "printer.objects.list":
+            reply = {"result": {"objects": ["extruder", "heater_bed", "toolhead"]}, "id": msg["id"]}
+        elif msg["method"] == "printer.objects.query":
+            reply = {"result": {"status": {"configfile": {"settings": CC2_SETTINGS},
+                                           "toolhead": CC2_TOOLHEAD}}, "id": msg["id"]}
+        else:
+            reply = {"result": {"status": {"print_stats": {"state": "standby", "filename": ""}}},
+                     "id": msg["id"]}
+        import asyncio
+        asyncio.get_running_loop().call_soon(lambda: asyncio.ensure_future(self.hub.handle(reply, self)))
+
+
+class Setup(unittest.IsolatedAsyncioTestCase):
+    async def test_discovers_printer_then_subscribes(self):
+        hub = server.Hub()
+        ws = FakeMoonraker(hub)
+        await hub.setup(ws)
+        self.assertEqual(ws.calls, ["printer.objects.list", "printer.objects.query",
+                                    "printer.objects.subscribe"])
+        self.assertEqual(hub.klippy, "ready")
+        self.assertEqual(hub.printer["max"], [256.0, 256.0])
+        self.assertEqual(hub.status["print_stats"]["state"], "standby")
+
+    async def test_klippy_not_ready_waits(self):
+        hub = server.Hub()
+        await hub.setup(FakeMoonraker(hub, ready=False))
+        self.assertEqual(hub.klippy, "not ready")
+        self.assertIsNone(hub.printer)
+
+
+class Prune(unittest.TestCase):
+    def test_keeps_newest(self):
+        import os, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(4):
+                for suffix in (".mlnk", ".mlnk.gz"):
+                    p = Path(d, f"{i:016x}{suffix}")
+                    p.write_bytes(b"x")
+                    os.utime(p, (i, i))
+            server.prune(Path(d), 2)
+            self.assertEqual(sorted(p.name for p in Path(d).iterdir()),
+                             [f"{i:016x}{s}" for i in (2, 3) for s in (".mlnk", ".mlnk.gz")])
+
+
+class OnStatus(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.hub = server.Hub()
+        self.calls = []
+
+        async def fake(fn):
+            self.calls.append(fn)
+            self.hub.model = {"id": "x", "filename": fn, "ready": True, "error": None}
+
+        self.hub.ensure_model = fake
+
+    async def feed(self, delta):
+        await self.hub.handle({"method": "notify_status_update", "params": [delta, 0]}, None)
+        await asyncio_yield()
+
+    async def test_new_file_and_restart_trigger_check(self):
+        await self.feed({"print_stats": {"filename": "a.gcode", "state": "printing"}})
+        await self.feed({"virtual_sdcard": {"file_position": 100}})  # no new check
+        await self.feed({"print_stats": {"state": "complete"}})
+        await self.feed({"print_stats": {"state": "printing"}})  # same name, maybe re-uploaded
+        await self.feed({"print_stats": {"filename": "b.gcode"}})
+        self.assertEqual(self.calls, ["a.gcode", "a.gcode", "b.gcode"])
+
+
+async def asyncio_yield():
+    import asyncio
+    await asyncio.sleep(0)
+
+
+if __name__ == "__main__":
+    unittest.main()
