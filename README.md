@@ -20,7 +20,7 @@ and English and Czech UI.
 Run MoonLink on any always-on machine that can reach your printer: the Raspberry Pi running Klipper, a NAS, a home server, or the same box as Spoolman.
 
 ```bash
-git clone <this repo> moonlink && cd moonlink
+git clone https://github.com/pytrck/moonlink.git && cd moonlink
 cp .env.example .env        # set MOONRAKER_URL
 docker compose up -d --build
 ```
