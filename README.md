@@ -98,6 +98,7 @@ and do not port-forward it to the internet.
 
 ## Troubleshooting
 
+- **Mainsail shows a copy of itself in the MoonLink webcam.** The URL points at the printer, not at MoonLink. It usually has a `/` before `:8765` or the wrong host. Use `http://<moonlink-host>:8765/?embed=1`.
 - **"Klipper … waiting"** means Klipper is not `ready`. MoonLink resubscribes on its own.
 - **401 / 403 in the logs** means Moonraker wants auth. Set `MOONRAKER_API_KEY`.
 - **Model sits off the plate.** Set `BED_SIZE`.

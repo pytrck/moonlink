@@ -133,3 +133,13 @@ async def asyncio_yield():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Index(unittest.IsolatedAsyncioTestCase):
+    async def test_redirect_keeps_query(self):
+        from aiohttp import web
+        from aiohttp.test_utils import make_mocked_request
+        for path, want in [("/?embed=1", "/web/index.html?embed=1"), ("/", "/web/index.html")]:
+            with self.assertRaises(web.HTTPFound) as cm:
+                await server.index(make_mocked_request("GET", path))
+            self.assertEqual(cm.exception.location, want)

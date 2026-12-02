@@ -281,8 +281,9 @@ async def moonraker_loop(hub):
         delay = min(delay * 2, 30)
 
 
-async def index(_):
-    raise web.HTTPFound("/web/index.html")
+async def index(request):
+    qs = request.query_string  # keep ?embed=1, ?lang=…
+    raise web.HTTPFound("/web/index.html" + ("?" + qs if qs else ""))
 
 
 async def state(request):
