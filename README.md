@@ -56,20 +56,15 @@ it changes which fields the dialog shows:
 
 | Field | Value |
 |---|---|
-| Service | **HTML Iframe**, not MJPEG-Streamer |
+| Service | **HTML Iframe** |
 | Name | `MoonLink` |
 | URL Stream | `http://<moonlink-host>:8765/?embed=1` |
 | URL Snapshot | not used, leave it as it is |
-| Aspect ratio | 4:3 or 1:1, if the dialog offers it |
+| Aspect ratio | 4:3 or 1:1 |
 | Rotate / Flip / FPS / Crosshair | leave at the defaults |
 
 `<moonlink-host>` is the machine that runs the MoonLink container, which is not
-necessarily the printer. Write the address once, with `http://` at the start and
-no slash before the port:
-
-- ✅ `http://192.168.1.20:8765/?embed=1` (or `http://homeserver.local:8765/?embed=1`)
-- ❌ `http://http//192.168.1.20/:8765/?embed=1`: doubled `http`, and `/` before `:8765`
-- ❌ the printer's address, when MoonLink runs on another machine
+necessarily the printer. 
 
 To test the URL, open it in a normal browser tab first. If it works there, it
 works in Mainsail. The URL must also be reachable from every device that opens
