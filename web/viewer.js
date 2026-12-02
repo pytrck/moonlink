@@ -12,7 +12,8 @@ const $ = (id) => document.getElementById(id);
 
 // ---------- renderer, camera
 const view = $("view");
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+// No MSAA on 2× screens: lines stay crisp there, and it saves a big multisample buffer and fill work.
+const renderer = new THREE.WebGLRenderer({ antialias: devicePixelRatio < 2, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 view.prepend(renderer.domElement);
 const scene = new THREE.Scene();
@@ -180,19 +181,20 @@ function build(data) {
   }
   segBefore[n] = segs;
 
-  const pos = new Float32Array(segs * 6);
-  const v = new THREE.Vector3();
-  const put = (j, i) => {
-    toScene(xyz[3 * i] / s + ox, xyz[3 * i + 1] / s + oy, xyz[3 * i + 2] / s + oz, v);
-    pos[j] = v.x; pos[j + 1] = v.y; pos[j + 2] = v.z;
-  };
+  // Positions stay in the file's quantized u16 machine coordinates (half the memory of floats);
+  // the object matrix turns them into scene space, see toScene.
+  const pos = new Uint16Array(segs * 6);
   let k = 0;
   for (let i = 1; i < n; i++) {
     if (!(kinds[i] & EXTRUDE)) continue;
-    put(k * 6, i - 1);
-    put(k * 6 + 3, i);
+    pos.set(xyz.subarray(3 * (i - 1), 3 * i + 3), k * 6);
     k++;
   }
+  const M = new THREE.Matrix4().set(
+    1 / s, 0, 0, ox - center[0],
+    0, 0, 1 / s, oz,
+    0, -1 / s, 0, center[1] - oy,
+    0, 0, 0, 1);
 
   const posAttr = new THREE.BufferAttribute(pos, 3);
   const colAttr = new THREE.BufferAttribute(new Uint8Array(segs * 6), 3, true);
@@ -203,9 +205,9 @@ function build(data) {
   curGeo.setAttribute("position", posAttr); // shared, only the draw range differs
   const done = new THREE.LineSegments(doneGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
   const current = new THREE.LineSegments(curGeo, new THREE.LineBasicMaterial({ color: COBALT }));
-  done.frustumCulled = current.frustumCulled = false;
+  for (const o of [done, current]) { o.frustumCulled = false; o.matrixAutoUpdate = false; o.matrix.copy(M); o.matrixWorldNeedsUpdate = true; }
   scene.add(done, current);
-  const m = { data, done, current, segBefore, colAttr, pos };
+  const m = { data, done, current, segBefore, colAttr, pos, M };
   paint(m);
   return m;
 }
@@ -343,7 +345,7 @@ lens.camera.position.set(0, 500, 0);
 lens.camera.lookAt(0, 0, 0);
 
 function lensLayer(L) {
-  const { data, segBefore, pos } = model;
+  const { data, segBefore, pos, M } = model;
   const ls = data.layerStarts;
   const a = segBefore[ls[L]], b = segBefore[Math.min(ls[L + 1], data.header.points)];
   if (lens.planned) {
@@ -360,7 +362,7 @@ function lensLayer(L) {
   geo.setAttribute("position", new THREE.BufferAttribute(lens.slice, 3));
   lens.planned = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: DIM }));
   lens.laid = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: COBALT }));
-  lens.planned.frustumCulled = lens.laid.frustumCulled = false;
+  for (const o of [lens.planned, lens.laid]) { o.frustumCulled = false; o.matrixAutoUpdate = false; o.matrix.copy(M); o.matrixWorldNeedsUpdate = true; }
   lens.scene.add(lens.planned, lens.laid);
 }
 
@@ -374,7 +376,7 @@ function updateLens(L, endSeg) {
   lens.end = Math.min(Math.max(endSeg - lens.a, 0), total);
   if (lens.end < lens.counted) { lens.bb.makeEmpty(); lens.counted = 0; } // scrubbed back
   const p = lens.slice, v = tmp;
-  for (let i = lens.counted * 6, e = Math.max(lens.end, 1) * 6; i < e; i += 3) lens.bb.expandByPoint(v.set(p[i], p[i + 1], p[i + 2]));
+  for (let i = lens.counted * 6, e = Math.max(lens.end, 1) * 6; i < e; i += 3) lens.bb.expandByPoint(v.set(p[i], p[i + 1], p[i + 2]).applyMatrix4(model.M));
   lens.counted = lens.end;
   lens.bb.getCenter(lens.centre);
   const r = Math.max(LENS_MIN_R, Math.hypot(lens.bb.max.x - lens.bb.min.x, lens.bb.max.z - lens.bb.min.z) / 2 * 1.06 + 2); // corners stay inside the circle
@@ -452,9 +454,16 @@ function resize() {
   if (bed) fitCamera();
 }
 new ResizeObserver(resize).observe(view);
+// Full frame rate while the user drags; otherwise (auto-rotation, live updates) 30 fps is plenty
+// and halves the GPU work of redrawing a million-segment model.
+let interacting = false, lastFrame = -Infinity;
+controls.addEventListener("start", () => { interacting = true; });
+controls.addEventListener("end", () => { interacting = false; });
 renderer.setAnimationLoop((time) => {
   tick(time);
   controls.update();
+  if (!interacting && time - lastFrame < 32) return;
+  lastFrame = time;
   renderer.render(scene, camera);
   renderLens();
   placeLeader();

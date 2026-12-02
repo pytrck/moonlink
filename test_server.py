@@ -150,6 +150,78 @@ class OnStatus(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, ["a.gcode", "a.gcode", "b.gcode"])
 
 
+class ResumeDuringDownload(unittest.IsolatedAsyncioTestCase):
+    async def test_pause_and_resume_keep_building_the_model(self):
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from aiohttp import web, ClientSession
+        from aiohttp.test_utils import TestServer
+        body = b"G1 X1 Y1 Z0.2\nG1 X5 E1\nG1 X9 E2\n"
+        entered, gate = asyncio.Event(), asyncio.Event()
+
+        async def gcode_file(request):
+            r = web.StreamResponse()
+            await r.prepare(request)
+            await r.write(body[:10])
+            entered.set()
+            await gate.wait()  # hold the download open while the print is paused and resumed
+            await r.write(body[10:])
+            return r
+
+        meta = {"result": {"size": len(body), "modified": 1}}
+        app = web.Application()
+        app.router.add_get("/server/files/metadata", lambda r: web.json_response(meta))
+        app.router.add_get("/server/files/gcodes/{name}", gcode_file)
+        old = server.MOONRAKER, server.CACHE
+        async with TestServer(app) as ts, ClientSession() as session:
+            with tempfile.TemporaryDirectory() as d:
+                server.MOONRAKER, server.CACHE = str(ts.make_url("")).rstrip("/"), Path(d)
+                try:
+                    hub = server.Hub(session)
+                    feed = lambda delta: hub.handle({"method": "notify_status_update", "params": [delta, 0]}, None)
+                    await feed({"print_stats": {"filename": "a.gcode", "state": "printing"}})
+                    await asyncio.wait_for(entered.wait(), 5)
+                    first = hub._task
+                    await feed({"print_stats": {"state": "paused"}})
+                    await feed({"print_stats": {"state": "printing"}})
+                    self.assertIs(hub._task, first)  # not cancelled and restarted
+                    gate.set()
+                    await asyncio.wait_for(first, 5)
+                    self.assertTrue(hub.model["ready"], hub.model)
+                finally:
+                    server.MOONRAKER, server.CACHE = old
+
+
+class Broadcast(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_viewer_is_dropped_without_delaying_others(self):
+        import asyncio
+
+        class WS:
+            def __init__(self, delay):
+                self.delay, self.got, self.closed = delay, [], False
+
+            async def send_str(self, m):
+                await asyncio.sleep(self.delay)
+                self.got.append(m)
+
+            async def close(self):
+                self.closed = True
+
+        hub = server.Hub()
+        fast, slow = WS(0), WS(60)
+        hub.clients = {fast, slow}
+        old, server.SEND_TIMEOUT = server.SEND_TIMEOUT, 0.05
+        try:
+            await asyncio.wait_for(hub.broadcast(), 1)
+        finally:
+            server.SEND_TIMEOUT = old
+        await asyncio.sleep(0)
+        self.assertEqual(len(fast.got), 1)
+        self.assertEqual(hub.clients, {fast})
+        self.assertTrue(slow.closed)
+
+
 async def asyncio_yield():
     import asyncio
     await asyncio.sleep(0)

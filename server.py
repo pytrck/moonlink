@@ -31,6 +31,7 @@ PORT = int(os.environ.get("PORT", "8765"))
 HERE = Path(__file__).resolve().parent
 CACHE = Path(os.environ.get("CACHE_DIR", HERE / "cache"))
 CACHE_KEEP = int(os.environ.get("CACHE_KEEP", "20"))  # 24/7 service: don't fill the disk
+SEND_TIMEOUT = 2.0  # seconds; a viewer that can't take a status update by then is dropped
 DOWNLOAD_RATE = 2 * 1024 * 1024  # bytes/s, keeps the printer's network and CPU relaxed mid-print
 BASE_OBJECTS = {
     "print_stats": ["filename", "state", "print_duration", "total_duration",
@@ -122,6 +123,7 @@ class Hub:
         self.clients = set()
         self.printer = None  # printer_info()
         self._task = None
+        self._task_fn = None  # file the running model task is for
         self._state = None
         self._pending = {}  # JSON-RPC id -> future
         self._next_id = 0
@@ -170,11 +172,16 @@ class Hub:
 
     async def broadcast(self):
         msg = json.dumps(self.snapshot())
-        for ws in list(self.clients):
+
+        async def send(ws):
             try:
-                await ws.send_str(msg)
-            except (ConnectionResetError, RuntimeError):
+                await asyncio.wait_for(ws.send_str(msg), SEND_TIMEOUT)
+            except (asyncio.TimeoutError, ConnectionResetError, RuntimeError):
+                # one stuck viewer must not hold up the Moonraker reader or the other viewers
                 self.clients.discard(ws)
+                asyncio.create_task(ws.close())
+
+        await asyncio.gather(*(send(ws) for ws in list(self.clients)))
 
     async def handle(self, data, ws):
         method = data.get("method")
@@ -201,8 +208,11 @@ class Hub:
         started = state == "printing" and self._state != "printing"  # re-check: same name, new upload
         self._state = state
         if fn and (started or not self.model or self.model["filename"] != fn):
-            if self._task:
+            if self._task and not self._task.done():
+                if self._task_fn == fn:
+                    return  # already checking or building this file; a pause/resume must not restart it
                 self._task.cancel()
+            self._task_fn = fn
             self._task = asyncio.create_task(self.ensure_model(fn))
 
     async def ensure_model(self, filename):
@@ -215,7 +225,7 @@ class Hub:
             key = hashlib.sha1(f"{gcode.VERSION}|{filename}|{meta.get('modified')}|{meta.get('size')}"
                                .encode()).hexdigest()[:16]
             path = model_path(key)
-            if self.model and self.model["id"] == key:
+            if self.model and self.model["id"] == key and self.model["ready"]:
                 return
             ready = path.exists()
             m = {"id": key, "filename": filename, "ready": ready, "error": None,

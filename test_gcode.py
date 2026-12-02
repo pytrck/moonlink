@@ -119,6 +119,24 @@ class OtherSlicers(unittest.TestCase):
                          ["#323232", "#E8351E"])
 
 
+class CC2Head(unittest.TestCase):
+    """First 3 layers of a real OrcaSlicer file for the Centauri Carbon 2, committed so CI runs it."""
+
+    def test_parses_real_slicer_output(self):
+        path = os.path.join(HERE, "fixtures", "cc2_3layers.gcode")
+        h, ls, offs, xyz, kinds = gcode.parse(path)
+        self.assertEqual(h["layers"], 3)
+        self.assertEqual(h["total_layers"], 646)  # from SET_PRINT_STATS_INFO, not the layers in the file
+        self.assertEqual(h["file_size"], os.path.getsize(path))
+        self.assertEqual(h["points"], 24327)
+        self.assertEqual(list(ls), [0, 0, 15096, 22870, 24327])
+        self.assertEqual(list(offs), sorted(offs))
+        self.assertEqual([h["bounds"]["min"][2], h["bounds"]["max"][2]], [0.2, 0.44])  # 0.2, 0.36, 0.44
+        self.assertEqual(h["colors"], ["#323232"])
+        self.assertEqual(h["tools"], [])
+        self.assertGreater(len(set(kinds.tolist())), 8)  # walls, infill, skirt, travel...
+
+
 @unittest.skipUnless(os.path.exists(SAMPLE), "testdata/cc2_sample.gcode missing")
 class RealCC2(unittest.TestCase):
     @classmethod
