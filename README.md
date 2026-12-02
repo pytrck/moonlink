@@ -51,16 +51,34 @@ Mainsail has no plugin panels. Spoolman has its own panel only because it is
 built into Mainsail. What Mainsail *does* support is a webcam of type
 **HTML Iframe**, which can show any web page:
 
-1. Mainsail → Settings → Webcams → **Add webcam**
-2. Name `MoonLink`, Service **HTML Iframe**, URL `http://<moonlink-host>:8765/?embed=1`
-3. Pick an aspect ratio (4:3 or 1:1 suit it best).
+Mainsail → Settings → Webcams → **Add webcam**. Set **Service** first, because
+it changes which fields the dialog shows:
+
+| Field | Value |
+|---|---|
+| Service | **HTML Iframe**, not MJPEG-Streamer |
+| Name | `MoonLink` |
+| URL Stream | `http://<moonlink-host>:8765/?embed=1` |
+| URL Snapshot | not used, leave it as it is |
+| Aspect ratio | 4:3 or 1:1, if the dialog offers it |
+| Rotate / Flip / FPS / Crosshair | leave at the defaults |
+
+`<moonlink-host>` is the machine that runs the MoonLink container, which is not
+necessarily the printer. Write the address once, with `http://` at the start and
+no slash before the port:
+
+- ✅ `http://192.168.1.20:8765/?embed=1` (or `http://homeserver.local:8765/?embed=1`)
+- ❌ `http://http//192.168.1.20/:8765/?embed=1`: doubled `http`, and `/` before `:8765`
+- ❌ the printer's address, when MoonLink runs on another machine
+
+To test the URL, open it in a normal browser tab first. If it works there, it
+works in Mainsail. The URL must also be reachable from every device that opens
+Mainsail (phone, laptop), not only from the printer. If Mainsail is served over
+`https://`, the browser blocks an `http://` iframe.
 
 This adds a webcam entry and does not replace your real camera. With more than one webcam, Mainsail's panel can
 show them all side by side or switch between them. `?embed=1` shows only the
 printer window with a small status pill.
-
-The URL must be reachable from the device that opens Mainsail (phone, laptop),
-not only from the printer.
 
 ## How it works
 
