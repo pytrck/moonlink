@@ -5,7 +5,7 @@
 <h1 align="center">MoonLink</h1>
 
 <p align="center">
-  <b>Your Printer on Klipper? Watch your print, live in 3D. Via Mainsail (or not). No camera needed.</b>
+  <b>Is your Printer on Klipper? MoonLink visualizes your print live in 3D. Via Mainsail (or not). No camera needed.</b>
 </p>
 
 <p align="center">
