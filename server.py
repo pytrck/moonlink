@@ -120,6 +120,7 @@ class Hub:
         self.connected = False
         self.klippy = "unknown"
         self.model = None  # {"id", "filename", "ready", "error"}
+        self.spool = None  # {"id", "name", "color"} of the spool Spoolman says is loaded
         self.clients = set()
         self.printer = None  # printer_info()
         self._task = None
@@ -130,7 +131,7 @@ class Hub:
 
     def snapshot(self):
         return {"connected": self.connected, "klippy": self.klippy, "printer": self.printer,
-                "status": self.status, "model": self.model}
+                "status": self.status, "model": self.model, "spool": self.spool}
 
     async def rpc(self, ws, method, params=None):
         self._next_id += 1
@@ -163,12 +164,29 @@ class Hub:
             self.klippy = "ready"
             self.status = sub["status"]
             self.on_status()
+            await self.load_spool(ws)
         except RuntimeError as e:  # Klipper not ready yet; notify_klippy_ready runs setup again
             log.info("klippy not ready: %s", e)
             self.klippy = "not ready"
         except (asyncio.TimeoutError, asyncio.CancelledError, ConnectionResetError):
             return
         await self.broadcast()
+
+    async def load_spool(self, ws, spool_id=None, announce=False):
+        """The loaded spool's colour from Spoolman via Moonraker; slicer colours are often a default grey."""
+        spool = None
+        try:
+            if spool_id is None:
+                spool_id = (await self.rpc(ws, "server.spoolman.get_spool_id"))["spool_id"]
+            if spool_id:
+                r = await self.rpc(ws, "server.spoolman.proxy", {
+                    "request_method": "GET", "path": f"/v1/spool/{int(spool_id)}", "use_v2_response": True})
+                spool = spool_info(r.get("response"))
+        except (RuntimeError, asyncio.TimeoutError, KeyError, TypeError, ValueError, AttributeError):
+            pass  # no Spoolman, or it is down: the viewer keeps the slicer's colours
+        self.spool = spool
+        if announce:
+            await self.broadcast()
 
     async def broadcast(self):
         msg = json.dumps(self.snapshot())
@@ -195,6 +213,10 @@ class Hub:
             self.on_status()
         elif method == "notify_klippy_ready":
             asyncio.create_task(self.setup(ws))
+            return
+        elif method == "notify_active_spool_set":
+            # in a task: the RPC replies arrive through this same reader loop
+            asyncio.create_task(self.load_spool(ws, (data.get("params") or [{}])[0].get("spool_id") or 0, True))
             return
         elif method in ("notify_klippy_shutdown", "notify_klippy_disconnected"):
             self.klippy = method.removeprefix("notify_klippy_")
@@ -268,6 +290,17 @@ class Hub:
             log.exception("model for %s failed", filename)
             self.model = {"id": None, "filename": filename, "ready": False, "error": str(e)}
         await self.broadcast()
+
+
+HEX = re.compile(r"#?([0-9a-fA-F]{6})")
+
+
+def spool_info(spool):
+    """{"id", "name", "color"} from a Spoolman spool, or None when it has no usable colour."""
+    f = (spool or {}).get("filament") or {}
+    hexes = (f.get("multi_color_hexes") or f.get("color_hex") or "").split(",")
+    m = HEX.fullmatch(hexes[0].strip())
+    return {"id": spool.get("id"), "name": f.get("name"), "color": "#" + m.group(1).lower()} if m else None
 
 
 async def download(session, filename, dest, on_progress=None):

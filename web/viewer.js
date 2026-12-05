@@ -231,8 +231,8 @@ function point(i, v = new THREE.Vector3()) {
 // ---------- colours: alternating ink layers, or by slicer feature type (;TYPE:)
 // Line art: outer walls of every 10th layer drawn brighter, like index contours on a survey map.
 const INK_INKS = { wall: [233, 235, 230], stripes: [[112, 119, 113], [92, 98, 93]] };
-// Filament colour from the slicer, adjusted so it reads on the graphite sheet: black is lifted to a
-// visible grey, white is held below plaster, and index contours are the colour mixed 30% towards ink.
+// Filament colour, adjusted only where it would vanish on the graphite sheet: black is lifted to a
+// visible grey. Index contours are the colour mixed 30% towards ink.
 function filamentInks(hex) {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? "");
   if (!m) return null;
@@ -242,7 +242,6 @@ function filamentInks(hex) {
   const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
   const ink = INK_INKS.wall, L = lum(c);
   if (L < 0.32) c = mix(c, ink, (0.32 - L) / (lum(ink) - L));
-  else if (L > 0.62) c = c.map((x) => Math.round(x * 0.62 / L));
   return { wall: mix(c, ink, 0.3), stripes: [c, c.map((x) => Math.round(x * 0.84))] };
 }
 let filament = []; // slicer filament colours, "#rrggbb" per tool (T0, T1, …)
@@ -677,7 +676,9 @@ async function apply(s) {
       loadBytes = null;
     }
   }
-  const colors = m?.colors ?? [];
+  const colors = [...(m?.colors ?? [])];
+  // single-filament print: the spool actually loaded (Spoolman) beats the slicer profile's colour
+  if (s.spool?.color && model && !(model.data.header.tools ?? []).length) colors[0] = s.spool.color;
   if (colors.join() !== filament.join()) {
     filament = colors;
     if (model) paint(model);

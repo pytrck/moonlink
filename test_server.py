@@ -75,7 +75,8 @@ class Setup(unittest.IsolatedAsyncioTestCase):
         ws = FakeMoonraker(hub)
         await hub.setup(ws)
         self.assertEqual(ws.calls, ["printer.objects.list", "printer.objects.query",
-                                    "printer.objects.subscribe"])
+                                    "printer.objects.subscribe", "server.spoolman.get_spool_id"])
+        self.assertIsNone(hub.spool)  # this fake has no Spoolman
         self.assertEqual(hub.klippy, "ready")
         self.assertEqual(hub.printer["max"], [256.0, 256.0])
         self.assertEqual(hub.status["print_stats"]["state"], "standby")
@@ -220,6 +221,43 @@ class Broadcast(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(fast.got), 1)
         self.assertEqual(hub.clients, {fast})
         self.assertTrue(slow.closed)
+
+
+class Spool(unittest.IsolatedAsyncioTestCase):
+    def test_spool_info(self):
+        f = lambda **kw: {"id": 9, "filament": {"name": "PLA purple", **kw}}
+        self.assertEqual(server.spool_info(f(color_hex="7B3FA0")), {"id": 9, "name": "PLA purple", "color": "#7b3fa0"})
+        self.assertEqual(server.spool_info(f(color_hex="FFF", multi_color_hexes="00FF00,FF0000"))["color"], "#00ff00")
+        self.assertIsNone(server.spool_info(f(color_hex="")))
+        self.assertIsNone(server.spool_info(None))
+
+    async def test_active_spool_and_no_spoolman(self):
+        import asyncio
+        hub = server.Hub()
+        calls = []
+
+        async def rpc(ws, method, params=None):
+            calls.append(method)
+            if method == "server.spoolman.get_spool_id":
+                return {"spool_id": 10}
+            return {"response": {"id": params["path"].rsplit("/", 1)[1], "filament": {"name": "x", "color_hex": "F5F5F2"}}}
+        hub.rpc = rpc
+        await hub.load_spool(None)
+        self.assertEqual(hub.spool["color"], "#f5f5f2")
+        self.assertEqual(hub.snapshot()["spool"], hub.spool)
+
+        await hub.handle({"method": "notify_active_spool_set", "params": [{"spool_id": 9}]}, None)
+        await asyncio.sleep(0)
+        self.assertEqual(hub.spool["id"], "9")
+        await hub.handle({"method": "notify_active_spool_set", "params": [{"spool_id": None}]}, None)
+        await asyncio.sleep(0)
+        self.assertIsNone(hub.spool)  # spool removed: back to the slicer's colours
+
+        async def missing(ws, method, params=None):
+            raise RuntimeError("Method not found")  # Moonraker without the spoolman component
+        hub.rpc = missing
+        await hub.load_spool(None)
+        self.assertIsNone(hub.spool)
 
 
 async def asyncio_yield():
