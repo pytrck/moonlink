@@ -260,6 +260,27 @@ class Spool(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(hub.spool)
 
 
+class Lanes(unittest.TestCase):
+    """AFC (Elegoo CANVAS on COSMOS, BoxTurtle...): lane colours without Spoolman."""
+
+    def test_subscribes_to_afc_lanes(self):
+        objs = server.subscription_objects(["AFC", "AFC_lane CANVAS_1", "AFC_stepper lane2", "AFC_hub x"])
+        self.assertEqual(objs["AFC"], ["current_load"])
+        self.assertIn("color", objs["AFC_lane CANVAS_1"])
+        self.assertIn("map", objs["AFC_stepper lane2"])
+        self.assertNotIn("AFC_hub x", objs)
+
+    def test_tool_map_and_loaded_lane(self):
+        st = {"AFC": {"current_load": "CANVAS_2"},
+              "AFC_lane CANVAS_1": {"map": ["T0"], "color": "#FF0000"},
+              "AFC_lane CANVAS_2": {"map": ["T1"], "current_map": "T1", "color": "7B3FA0"},
+              "AFC_lane CANVAS_3": {"map": ["T2"], "color": "#"},  # empty lane: no colour set
+              "AFC_lane CANVAS_4": {"map": "T3", "color": "", "multi_color_hexes": "00ff00,0000ff"}}
+        self.assertEqual(server.lane_colors(st),
+                         {"tools": {0: "#ff0000", 1: "#7b3fa0", 3: "#00ff00"}, "loaded": "#7b3fa0"})
+        self.assertIsNone(server.lane_colors({"print_stats": {}}))  # no AFC: slicer or Spoolman colours
+
+
 async def asyncio_yield():
     import asyncio
     await asyncio.sleep(0)

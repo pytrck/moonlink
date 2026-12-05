@@ -64,7 +64,33 @@ def subscription_objects(names):
             objs[n] = HEATER
         elif kind in ("temperature_sensor", "temperature_fan", "heater_generic") and "chamber" in n.lower():
             objs[n] = HEATER
+        elif n == "AFC":  # multi-material (Elegoo CANVAS, BoxTurtle...): which lane is loaded
+            objs[n] = ["current_load"]
+        elif kind in ("AFC_lane", "AFC_stepper"):  # each lane's colour and the tool it feeds
+            objs[n] = ["map", "current_map", "color", "multi_color_hexes"]
     return objs
+
+
+def lane_colors(status):
+    """Filament colours AFC knows per lane (set by RFID, Spoolman or by hand on the printer):
+    {"tools": {tool: "#rrggbb"}, "loaded": colour of the lane in the toolhead}, or None."""
+    tools, loaded = {}, None
+    current = (status.get("AFC") or {}).get("current_load")
+    for name, lane in status.items():
+        kind, _, lane_name = name.partition(" ")
+        if kind not in ("AFC_lane", "AFC_stepper") or not isinstance(lane, dict):
+            continue
+        m = HEX.fullmatch(str(lane.get("multi_color_hexes") or lane.get("color") or "").split(",")[0].strip())
+        if not m:
+            continue
+        color = "#" + m.group(1).lower()
+        maps = lane.get("map") or []
+        for t in ([maps] if isinstance(maps, str) else maps) + [lane.get("current_map") or ""]:
+            if re.fullmatch(r"T\d+", str(t)):
+                tools.setdefault(int(str(t)[1:]), color)
+        if lane_name == current:
+            loaded = color
+    return {"tools": tools, "loaded": loaded} if tools or loaded else None
 
 
 def printer_info(settings, toolhead, bed_size=""):
@@ -131,7 +157,8 @@ class Hub:
 
     def snapshot(self):
         return {"connected": self.connected, "klippy": self.klippy, "printer": self.printer,
-                "status": self.status, "model": self.model, "spool": self.spool}
+                "status": self.status, "model": self.model, "spool": self.spool,
+                "lanes": lane_colors(self.status)}
 
     async def rpc(self, ws, method, params=None):
         self._next_id += 1

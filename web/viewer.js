@@ -676,9 +676,17 @@ async function apply(s) {
       loadBytes = null;
     }
   }
+  // What is really loaded beats the slicer profile, whose colour is often a default grey:
+  // AFC lanes (CANVAS, BoxTurtle: RFID or set on the printer) first, then the Spoolman spool.
   const colors = [...(m?.colors ?? [])];
-  // single-filament print: the spool actually loaded (Spoolman) beats the slicer profile's colour
-  if (s.spool?.color && model && !(model.data.header.tools ?? []).length) colors[0] = s.spool.color;
+  const lanes = s.lanes?.tools ?? {};
+  if (model && !(model.data.header.tools ?? []).length) {
+    const real = s.lanes?.loaded ?? lanes[0] ?? s.spool?.color;
+    if (real) colors[0] = real;
+  } else {
+    for (const [tl, c] of Object.entries(lanes)) colors[tl] = c;
+  }
+  for (let i = 0; i < colors.length; i++) colors[i] ??= colors[0]; // sparse after a high tool number
   if (colors.join() !== filament.join()) {
     filament = colors;
     if (model) paint(model);
