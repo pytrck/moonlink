@@ -21,7 +21,7 @@ const camera = new THREE.PerspectiveCamera(30, 1, 10, 20000); // near 10 mm: dep
 // As in a slicer: left drag turns, right (or two-finger) drag moves the view, wheel zooms.
 const controls = new OrbitControls(camera, renderer.domElement);
 Object.assign(controls, {
-  enableDamping: true, autoRotate: true, autoRotateSpeed: 0.5, maxPolarAngle: Math.PI * 0.49,
+  enableDamping: true, maxPolarAngle: Math.PI * 0.49,
 });
 
 // Line-art solids: a flat fill that hides what is behind it, outlined in ink.
@@ -147,8 +147,6 @@ function fitCamera() {
   camera.setViewOffset(W, H, cx - sw / 2, cy - (y0 + sh / 2), W, H);
   controls.minDistance = hi * 0.4;
   controls.maxDistance = hi * 3;
-  controls.autoRotate = true;
-  controls.saveState();
   controls.update();
 }
 
@@ -461,12 +459,12 @@ new ResizeObserver(resize).observe(view);
 let interacting = false, lastFrame = -Infinity;
 controls.addEventListener("start", () => { interacting = true; });
 controls.addEventListener("end", () => { interacting = false; });
-controls.addEventListener("change", () => {
-  // a moved view stays put, turning would carry the model away; 10 mm forgives the drift of a pinch zoom
-  if (controls.target.distanceTo(controls.target0) > 10) controls.autoRotate = false;
-});
+// Own auto-rotation: OrbitControls turns around its target, which would swing a moved model around the
+// screen. Turning camera and target together about the plate's axis spins the model where it stands.
+const UP = new THREE.Vector3(0, 1, 0), SPIN = -Math.PI / 3600; // per frame, a turn takes 2 min at 60 fps
 renderer.setAnimationLoop((time) => {
   tick(time);
+  if (!interacting) for (const v of [camera.position, controls.target]) v.applyAxisAngle(UP, SPIN);
   controls.update();
   if (!interacting && time - lastFrame < 32) return;
   lastFrame = time;
