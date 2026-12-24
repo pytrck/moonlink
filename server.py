@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 from urllib.parse import quote
 
@@ -67,14 +68,15 @@ def subscription_objects(names):
         elif n == "AFC":  # multi-material (Elegoo CANVAS, BoxTurtle...): which lane is loaded
             objs[n] = ["current_load"]
         elif kind in ("AFC_lane", "AFC_stepper"):  # each lane's colour and the tool it feeds
-            objs[n] = ["map", "current_map", "color", "multi_color_hexes"]
+            objs[n] = ["map", "current_map", "color", "multi_color_hexes", "weight"]
     return objs
 
 
 def lane_colors(status):
     """Filament colours AFC knows per lane (set by RFID, Spoolman or by hand on the printer):
-    {"tools": {tool: "#rrggbb"}, "loaded": colour of the lane in the toolhead}, or None."""
-    tools, loaded = {}, None
+    {"tools": {tool: "#rrggbb"}, "loaded": colour of the lane in the toolhead,
+    "grams": {tool: what is left on its spool}}, or None."""
+    tools, grams, loaded = {}, {}, None
     current = (status.get("AFC") or {}).get("current_load")
     for name, lane in status.items():
         kind, _, lane_name = name.partition(" ")
@@ -88,9 +90,11 @@ def lane_colors(status):
         for t in ([maps] if isinstance(maps, str) else maps) + [lane.get("current_map") or ""]:
             if re.fullmatch(r"T\d+", str(t)):
                 tools.setdefault(int(str(t)[1:]), color)
+                if lane.get("weight"):
+                    grams.setdefault(int(str(t)[1:]), round(lane["weight"]))
         if lane_name == current:
             loaded = color
-    return {"tools": tools, "loaded": loaded} if tools or loaded else None
+    return {"tools": tools, "loaded": loaded, "grams": grams} if tools or loaded else None
 
 
 def printer_info(settings, toolhead, bed_size=""):
@@ -122,9 +126,7 @@ def model_path(model_id):
     return CACHE / f"{model_id}.mlnk"
 
 
-def write_cached(model, path):
-    tmp = path.with_suffix(".tmp")
-    gcode.write(model, tmp)
+def write_cached(tmp, path):
     with open(tmp, "rb") as src, gzip.open(f"{path}.gz.tmp", "wb", compresslevel=6) as dst:
         shutil.copyfileobj(src, dst)
     os.replace(f"{path}.gz.tmp", f"{path}.gz")
@@ -288,7 +290,12 @@ class Hub:
             if m["ready"]:
                 return
             CACHE.mkdir(parents=True, exist_ok=True)
-            tmp = CACHE / f"{key}.gcode.part"
+            tmp = path.with_suffix(".tmp")
+            # A separate process reads the file while it downloads: parsing a big one here would freeze
+            # the live status for many seconds, and nothing has to wait for the download to finish.
+            parser = await asyncio.create_subprocess_exec(
+                sys.executable, str(HERE / "gcode.py"), "-", str(tmp),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             try:
                 log.info("downloading %s", filename)
                 last = 0.0
@@ -301,15 +308,19 @@ class Hub:
                         last = now
                         await self.broadcast()
 
-                await download(s, filename, tmp, on_progress)
+                await download(s, filename, parser.stdin, on_progress)
                 log.info("parsing %s", filename)
                 m["stage"] = "parsing"
                 await self.broadcast()
-                model = await asyncio.to_thread(gcode.parse, tmp)
-                await asyncio.to_thread(write_cached, model, path)
+                out, err = await parser.communicate()
+                if parser.returncode:
+                    raise RuntimeError(err.decode(errors="replace").strip().rpartition("\n")[2])
+                await asyncio.to_thread(write_cached, tmp, path)
                 m.update(ready=True, stage=None, model_size=path.stat().st_size)
-                log.info("model %s ready: %d points", key, model[0]["points"])
+                log.info("model %s ready: %s", key, out.decode().strip())
             finally:
+                if parser.returncode is None:
+                    parser.kill()
                 tmp.unlink(missing_ok=True)
         except asyncio.CancelledError:
             raise
@@ -330,20 +341,20 @@ def spool_info(spool):
     return {"id": spool.get("id"), "name": f.get("name"), "color": "#" + m.group(1).lower()} if m else None
 
 
-async def download(session, filename, dest, on_progress=None):
+async def download(session, filename, out, on_progress=None):
     loop = asyncio.get_running_loop()
     async with session.get(f"{MOONRAKER}/server/files/gcodes/{quote(filename)}") as r:
         r.raise_for_status()
         t0, n = loop.time(), 0
-        with open(dest, "wb") as f:
-            async for chunk in r.content.iter_chunked(64 * 1024):
-                f.write(chunk)
-                n += len(chunk)
-                if on_progress:
-                    await on_progress(n)
-                ahead = n / DOWNLOAD_RATE - (loop.time() - t0)
-                if ahead > 0:
-                    await asyncio.sleep(ahead)
+        async for chunk in r.content.iter_chunked(64 * 1024):
+            out.write(chunk)
+            await out.drain()
+            n += len(chunk)
+            if on_progress:
+                await on_progress(n)
+            ahead = n / DOWNLOAD_RATE - (loop.time() - t0)
+            if ahead > 0:
+                await asyncio.sleep(ahead)
 
 
 async def moonraker_loop(hub):

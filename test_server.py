@@ -105,10 +105,9 @@ class Prune(unittest.TestCase):
 
 class Download(unittest.IsolatedAsyncioTestCase):
     async def test_reports_progress_up_to_the_file_size(self):
+        from unittest.mock import AsyncMock, Mock
         from aiohttp import web, ClientSession
         from aiohttp.test_utils import TestServer
-        import tempfile
-        from pathlib import Path
         body = bytes(200 * 1024)
         app = web.Application()
         app.router.add_get("/server/files/gcodes/{name}", lambda r: web.Response(body=body))
@@ -119,10 +118,11 @@ class Download(unittest.IsolatedAsyncioTestCase):
             async def on_progress(n):
                 seen.append(n)
             try:
-                with tempfile.TemporaryDirectory() as d:
-                    await server.download(session, "a.gcode", Path(d) / "a", on_progress)
+                out = Mock(drain=AsyncMock())
+                await server.download(session, "a.gcode", out, on_progress)
             finally:
                 server.MOONRAKER = old
+        self.assertEqual(b"".join(c.args[0] for c in out.write.call_args_list), body)
         self.assertEqual(seen[-1], len(body))
         self.assertEqual(seen, sorted(seen))
 
@@ -273,11 +273,11 @@ class Lanes(unittest.TestCase):
     def test_tool_map_and_loaded_lane(self):
         st = {"AFC": {"current_load": "CANVAS_2"},
               "AFC_lane CANVAS_1": {"map": ["T0"], "color": "#FF0000"},
-              "AFC_lane CANVAS_2": {"map": ["T1"], "current_map": "T1", "color": "7B3FA0"},
+              "AFC_lane CANVAS_2": {"map": ["T1"], "current_map": "T1", "color": "7B3FA0", "weight": 405.11},
               "AFC_lane CANVAS_3": {"map": ["T2"], "color": "#"},  # empty lane: no colour set
               "AFC_lane CANVAS_4": {"map": "T3", "color": "", "multi_color_hexes": "00ff00,0000ff"}}
         self.assertEqual(server.lane_colors(st),
-                         {"tools": {0: "#ff0000", 1: "#7b3fa0", 3: "#00ff00"}, "loaded": "#7b3fa0"})
+                         {"tools": {0: "#ff0000", 1: "#7b3fa0", 3: "#00ff00"}, "loaded": "#7b3fa0", "grams": {1: 405}})
         self.assertIsNone(server.lane_colors({"print_stats": {}}))  # no AFC: slicer or Spoolman colours
 
 

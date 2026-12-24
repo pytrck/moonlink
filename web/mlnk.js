@@ -1,10 +1,10 @@
-// Reader for MLNK v3 (see gcode.py for the layout).
+// Reader for MLNK v4 (see gcode.py for the layout).
 export function readMlnk(buf) {
   const dv = new DataView(buf);
   const magic = new TextDecoder().decode(new Uint8Array(buf, 0, 4));
   if (magic !== "MLNK") throw new Error("not an MLNK file");
   const version = dv.getUint32(4, true);
-  if (version !== 3) throw new Error(`unsupported MLNK version ${version}`);
+  if (version !== 4) throw new Error(`unsupported MLNK version ${version}`);
   const hlen = dv.getUint32(8, true);
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hlen)));
   const n = header.points;
@@ -15,8 +15,14 @@ export function readMlnk(buf) {
     return a;
   };
   const layerStarts = take(Uint32Array, header.layers + 2);
-  const offsets = take(Uint32Array, n);
-  const xyz = take(Uint16Array, 3 * n);
+  // offsets, x, y, z: differences to the previous value in byte planes, low bytes first
+  const offsets = new Uint32Array(n), xyz = new Uint16Array(3 * n);
+  const b = take(Uint8Array, 4 * n);
+  for (let i = 0, v = 0; i < n; i++) offsets[i] = v += b[i] | (b[i + n] << 8) | (b[i + 2 * n] << 16) | (b[i + 3 * n] << 24);
+  for (let axis = 0; axis < 3; axis++) {
+    const a = take(Uint8Array, 2 * n);
+    for (let i = 0, v = 0; i < n; i++) xyz[3 * i + axis] = v = (v + (a[i] | (a[i + n] << 8))) & 0xffff;
+  }
   const kinds = take(Uint8Array, n);
   if (p !== buf.byteLength) throw new Error("MLNK size mismatch");
   return { header, layerStarts, offsets, xyz, kinds };

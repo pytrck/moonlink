@@ -1,16 +1,20 @@
-"""G-code -> MoonLink binary model (MLNK v3).
+"""G-code -> MoonLink binary model (MLNK v4).
 
 One point per toolhead move, in file order. Point i is "done" once
 virtual_sdcard.file_position >= offsets[i]. A segment i-1 -> i is extrusion
 when kinds[i] & 0x80; the low 7 bits index header["types"].
-header["tools"] lists [point index, tool] where a T<n> tool change takes effect.
+header["tools"] lists [point index, tool] where a T<n> tool change takes effect,
+header["purges"] [point index, tool, mm] flushed outside the print by AFC (slicers leave it out of
+"filament used"), header["times"] [point index, minutes left] from the slicer's M73.
 
 Layout (little-endian):
   b"MLNK" | u32 version | u32 header_len | header JSON (padded to 4)
   u32[layers+1] layer_starts   point index where layer k begins (k=0 is start gcode)
   u32[n]        offsets        byte offset just past the line that produced the point
-  u16[3n]       xyz            (mm - origin[axis]) * scale, interleaved; origin/scale fit the print
+  u16[n] x 3    x, y, z        (mm - origin[axis]) * scale; origin/scale fit the print
   u8[n]         kinds
+offsets and x, y, z are stored as differences to the previous value, split into byte planes (all low
+bytes first): the same size, but gzip halves it because neighbouring points are close together.
 """
 import json
 import math
@@ -19,19 +23,26 @@ import struct
 import sys
 import time
 from array import array
+from itertools import accumulate, chain, compress
 
 MAGIC = b"MLNK"
-VERSION = 3
-PARSER = 2  # bump when parse() reads files differently but the layout stays: cached models get rebuilt
+VERSION = 4
+PARSER = 1  # bump when parse() reads files differently but the layout stays: cached models get rebuilt
 MAX_SCALE = 100  # 0.01 mm steps when the print spans < 655 mm, coarser for bigger machines
 ARC_STEP_MM = 0.5
 EXTRUDE = 0x80
 
+# Nearly every line of a file; anything unusual (relative arcs, odd word order) takes the general path.
+MOVE = re.compile(rb"G[01] ++(?:X([-.\d]++) *+)?+(?:Y([-.\d]++) *+)?+(?:Z([-.\d]++) *+)?+(?:E([-.\d]++) *+)?+"
+                  rb"(?:F[.\d]++ *+)?+[\r\n;]")  # possessive: a third faster, needs Python 3.11
 WORD = re.compile(rb"([XYZEIJR])(-?\d*\.?\d+)")
 LAYER = re.compile(rb"CURRENT_LAYER=(\d+)")
 TOTAL = re.compile(rb"TOTAL_LAYER=(\d+)")
 CURA_COUNT = re.compile(rb";LAYER_COUNT:(\d+)")
 TOOL = re.compile(rb"T(\d+)\b")  # AFC adds parameters: "T1 PURGE_LENGTH=235.8"
+PURGE = re.compile(rb"PURGE_LENGTH=(\d*\.?\d+)")
+MINUTES = re.compile(rb"\bR(\d+)")
+USED = re.compile(rb"; filament used \[(mm|g)\] = ([\d., ]+)")
 COLOURS = re.compile(rb"; filament_colour = (.*)")  # Orca/Prusa/Bambu config block
 
 assert sys.byteorder == "little", "MLNK arrays are written in native order"
@@ -40,25 +51,24 @@ assert sys.byteorder == "little", "MLNK arrays are written in native order"
 def parse(path):
     x = y = z = e = 0.0
     abs_xyz = abs_e = True
-    xyzf, offs, kinds = array("f"), array("I"), array("B")
+    xs, ys, zs, offs, kinds = array("f"), array("f"), array("f"), array("I"), array("B")
     # Layer starts from three sources, best first: Klipper's SET_PRINT_STATS_INFO (what
     # print_stats.info reports), ;LAYER_CHANGE (Prusa/Orca/Bambu/Super), ;LAYER:n (Cura).
     layer_starts, change_starts, cura_starts = array("I", [0]), array("I", [0]), array("I", [0])
     types, type_idx, cur_type = ["Unknown"], {}, 0
     total_layers = 0
     tools = []  # [point index, tool]; tool 0 until the first T<n>
+    purges, times, used = [], [], {}
     colors = []
-    lo, hi = [math.inf] * 3, [-math.inf] * 3
     pos = 0
+    move = MOVE.match
 
     def add(nx, ny, nz, ext, off):
-        xyzf.extend((nx, ny, nz))
+        xs.append(nx)
+        ys.append(ny)
+        zs.append(nz)
         offs.append(off)
-        kinds.append(cur_type | (EXTRUDE if ext else 0))
-        if ext:
-            for i, v in enumerate((nx, ny, nz)):
-                lo[i] = min(lo[i], v)
-                hi[i] = max(hi[i], v)
+        kinds.append(cur_type | EXTRUDE if ext else cur_type)
 
     def set_tool(word):
         m = TOOL.match(word)
@@ -69,9 +79,25 @@ def parse(path):
             elif t != (tools[-1][1] if tools else 0):
                 tools.append([len(offs), t])
 
-    with open(path, "rb") as f:
+    with sys.stdin.buffer if path == "-" else open(path, "rb") as f:
         for line in f:
             pos += len(line)
+            m = move(line)
+            if m:
+                gx, gy, gz, ge = m.groups()
+                nx = x if gx is None else float(gx) if abs_xyz else x + float(gx)
+                ny = y if gy is None else float(gy) if abs_xyz else y + float(gy)
+                nz = z if gz is None else float(gz) if abs_xyz else z + float(gz)
+                de = 0.0
+                if ge is not None:
+                    v = float(ge)
+                    de, e = (v - e, v) if abs_e else (v, e + v)
+                if nx != x or ny != y:
+                    add(nx, ny, nz, de > 0, pos)
+                elif nz != z:
+                    add(nx, ny, nz, False, pos)
+                x, y, z = nx, ny, nz
+                continue
             c = line[:1]
             if c == b";":
                 if line.startswith(b";LAYER_CHANGE"):
@@ -88,6 +114,10 @@ def parse(path):
                         type_idx[name] = len(types)
                         types.append(name)
                     cur_type = type_idx[name]
+                elif line.startswith(b"; filament used ["):
+                    m = USED.match(line)
+                    if m:
+                        used[m.group(1).decode()] = [float(v) for v in m.group(2).split(b",")]
                 elif line.startswith(b"; MANUAL_TOOL_CHANGE "):
                     # Orca with manual_filament_change: the first tool is only named here and in PRINT_START
                     set_tool(line[21:])
@@ -141,8 +171,15 @@ def parse(path):
                     abs_e = True
                 elif code == b"M83":
                     abs_e = False
+                elif code == b"M73":
+                    m = MINUTES.search(body)
+                    if m:
+                        times.append([len(offs), int(m.group(1))])
             elif c == b"T":
                 set_tool(body)
+                m = PURGE.search(body)
+                if m:
+                    purges.append([len(offs), tools[-1][1] if tools else 0, float(m.group(1))])
             elif line.startswith(b"SET_PRINT_STATS_INFO"):
                 m = TOTAL.search(line)
                 if m:
@@ -159,33 +196,52 @@ def parse(path):
     layer_starts.append(len(offs))  # sentinel: end of last layer
 
     # Quantize to u16 with one scale for all axes and a per-axis origin fitted to the print.
-    if offs:
-        origin = [min(xyzf[i::3]) for i in range(3)]
-        span = max(max(xyzf[i::3]) - origin[i] for i in range(3))
-    else:
-        origin, span = [0.0, 0.0, 0.0], 0.0
+    axes = (xs, ys, zs)
+    origin = [min(a) for a in axes] if offs else [0.0, 0.0, 0.0]
+    span = max(max(a) - o for a, o in zip(axes, origin)) if offs else 0.0
     scale = min(MAX_SCALE, 65534 / span) if span > 0 else MAX_SCALE
-    xyz = array("H", bytes(2 * len(xyzf)))
-    for i in range(3):
-        o = origin[i]
-        xyz[i::3] = array("H", [round((v - o) * scale) for v in xyzf[i::3]])
+    xyz = array("H", bytes(6 * len(offs)))
+    for i, (a, o) in enumerate(zip(axes, origin)):
+        xyz[i::3] = array("H", [round((v - o) * scale) for v in a])
+    ext = kinds.tobytes().translate(bytes(b & EXTRUDE for b in range(256)))
     header = {
         "version": VERSION, "scale": scale, "origin": origin,
         "points": len(offs), "layers": len(layer_starts) - 2,
         "total_layers": total_layers, "file_size": pos, "types": types, "tools": tools, "colors": colors,
-        "bounds": {"min": lo, "max": hi} if lo[0] != math.inf else None,
+        "purges": purges, "times": times, "used_mm": used.get("mm", []), "used_g": used.get("g", []),
+        # floats hold 0.44 as 0.4399999; G-code has 3 decimals
+        "bounds": {"min": [round(min(compress(a, ext)), 3) for a in axes],
+                   "max": [round(max(compress(a, ext)), 3) for a in axes]} if any(ext) else None,
     }
     return header, layer_starts, offs, xyz, kinds
 
 
+def pack(a):
+    mask = (1 << 8 * a.itemsize) - 1
+    d = array(a.typecode, [(v - w) & mask for v, w in zip(a, chain((0,), a))]).tobytes()
+    return b"".join(d[k::a.itemsize] for k in range(a.itemsize))
+
+
+def unpack(code, data):
+    a = array(code)
+    size, d = a.itemsize, bytearray(len(data))
+    for k in range(size):
+        d[k::size] = data[k * len(data) // size:(k + 1) * len(data) // size]
+    a.frombytes(d)
+    mask = (1 << 8 * size) - 1
+    return array(code, accumulate(a, lambda v, w: (v + w) & mask))
+
+
 def write(model, out_path):
-    header, *arrays = model
+    header, layer_starts, offs, xyz, kinds = model
     h = json.dumps(header, separators=(",", ":")).encode()
     h += b" " * (-len(h) % 4)
     with open(out_path, "wb") as f:
         f.write(MAGIC + struct.pack("<II", VERSION, len(h)) + h)
-        for a in arrays:
-            a.tofile(f)
+        layer_starts.tofile(f)
+        for a in (offs, xyz[0::3], xyz[1::3], xyz[2::3]):
+            f.write(pack(a))
+        kinds.tofile(f)
 
 
 def read(path):
@@ -197,21 +253,21 @@ def read(path):
     if version != VERSION:
         raise ValueError(f"unsupported MLNK version {version}")
     header = json.loads(data[12:12 + hlen])
-    p, n = 12 + hlen, header["points"]
-    out = [header]
-    for code, count in (("I", header["layers"] + 2), ("I", n), ("H", 3 * n), ("B", n)):
-        a = array(code)
-        a.frombytes(data[p:p + count * a.itemsize])
-        p += count * a.itemsize
-        out.append(a)
+    p, n, out = 12 + hlen, header["points"], []
+    for size in (4 * (header["layers"] + 2), 4 * n, 2 * n, 2 * n, 2 * n, n):
+        out.append(data[p:p + size])
+        p += size
     if p != len(data):
         raise ValueError("MLNK size mismatch")
-    return tuple(out)
+    xyz = array("H", bytes(6 * n))
+    for i in range(3):
+        xyz[i::3] = unpack("H", out[2 + i])
+    return header, array("I", out[0]), unpack("I", out[1]), xyz, array("B", out[5])
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit("usage: python3 gcode.py <in.gcode> <out.mlnk>")
+        sys.exit("usage: python3 gcode.py <in.gcode or - for stdin> <out.mlnk>")
     t = time.time()
     model = parse(sys.argv[1])
     write(model, sys.argv[2])
