@@ -21,7 +21,7 @@ model that grows layer by layer, with temperatures and the time left.
 - **Anywhere.** Phone, desktop, or inside Mainsail.
 - **Your colours.** Filament colours from the slicer, multi-colour included, or by feature type.
 - **Look inside.** Show a range of layers, hide supports or a filament, zoom to a detail.
-- **Multi-colour prints.** The next filament change and, with [AFC](https://github.com/ArmoredTurtle/AFC-Klipper-Add-On), whether each spool has enough left.
+- **Multi-colour prints.** The next filament change and, with [AFC](https://github.com/AFCProject/AFC-Klipper-Add-On), whether each spool has enough left.
 
 <p align="center">
   <img src="docs/moonlink-anywhere.gif" width="880" alt="MoonLink on a phone and inside a Mainsail webcam panel">
