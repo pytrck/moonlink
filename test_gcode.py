@@ -1,5 +1,8 @@
+import json
 import math
 import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -119,8 +122,39 @@ class OtherSlicers(unittest.TestCase):
         h, *_ = parse_text(b"PRINT_START BED=60 TOOL=3\n; MANUAL_TOOL_CHANGE T3\nG1 X1 Y1 Z0.2\nG1 X5 E1\n"
                            b"T1 PURGE_LENGTH=235.814\n; MANUAL_TOOL_CHANGE T1\nG1 X1 E1\n")
         self.assertEqual(h["tools"], [[0, 3], [2, 1]])
+        self.assertEqual(h["purges"], [[2, 1, 235.814]])
         self.assertEqual(parse_text(b"G1 X1 E1\n; filament_colour = #323232;#E8351E\n")[0]["colors"],
                          ["#323232", "#E8351E"])
+
+
+    def test_time_left_and_filament_used(self):
+        h, *_ = parse_text(b"M73 P0 R30\nG1 X1 E1\nM73 P50 R15\nG1 X5 E1\n"
+                           b"; filament used [mm] = 100.5, 20\n; filament used [cm3] = 1, 2\n; filament used [g] = 0.3, 0.06\n")
+        self.assertEqual(h["times"], [[0, 30], [1, 15]])
+        self.assertEqual((h["used_mm"], h["used_g"]), ([100.5, 20.0], [0.3, 0.06]))
+
+    def test_unusual_moves_match_the_common_form(self):
+        want = parse_text(b"G1 X1.5 Y2 Z0.2 F600\nG1 X5 E1.5 ; wall\nG1 X-7 E2\n")
+        got = parse_text(b"G1  F600 Z0.2 Y2 X1.5\r\nG1 E1.5 X5\nG1 E2 X-7 F9\n")
+        self.assertEqual(want[3], got[3])
+        self.assertEqual(list(want[4]), list(got[4]))
+
+
+@unittest.skipUnless(shutil.which("node"), "node missing")
+class ViewerReader(unittest.TestCase):
+    def test_reads_what_the_parser_writes(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "a.mlnk")
+            model = gcode.parse(os.path.join(HERE, "fixtures", "cc2_3layers.gcode"))
+            gcode.write(model, out)
+            with open(os.path.join(HERE, "web", "mlnk.js")) as f:
+                js = f.read() + """
+                    const { readFileSync } = await import("node:fs");
+                    const b = readFileSync(process.argv[1]), m = readMlnk(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+                    console.log(JSON.stringify([m.layerStarts, m.offsets, m.xyz, m.kinds].map((a) => [...a])));"""
+            got = subprocess.run(["node", "--input-type=module", "-e", js, out], capture_output=True, text=True)
+        self.assertEqual(got.stderr, "")
+        self.assertEqual(json.loads(got.stdout), [list(a) for a in model[1:]])
 
 
 class CC2Head(unittest.TestCase):
