@@ -680,9 +680,10 @@ async function apply(s) {
   // AFC lanes (CANVAS, BoxTurtle: RFID or set on the printer) first, then the Spoolman spool.
   const colors = [...(m?.colors ?? [])];
   const lanes = s.lanes?.tools ?? {};
-  if (model && !(model.data.header.tools ?? []).length) {
-    const real = s.lanes?.loaded ?? lanes[0] ?? s.spool?.color;
-    if (real) colors[0] = real;
+  const tools = model?.data.header.tools ?? [];
+  if (model && (!tools.length || (tools.length === 1 && tools[0][0] === 0))) { // one filament for the whole print
+    const tl = tools[0]?.[1] ?? 0, real = s.lanes?.loaded ?? lanes[tl] ?? s.spool?.color;
+    if (real) colors[tl] = real;
   } else {
     for (const [tl, c] of Object.entries(lanes)) colors[tl] = c;
   }
