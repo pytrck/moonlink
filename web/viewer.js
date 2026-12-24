@@ -914,7 +914,8 @@ async function apply(s) {
   $("part-chamber").hidden = !chamberKey;
 
   const info = ps.info ?? {};
-  let layerNow = info.total_layer ? [info.current_layer, info.total_layer] : null;
+  // Orca's total can be one more than the layers in the file: once the model is here, count those
+  let layerNow = info.total_layer ? [info.current_layer, current ? model.data.header.layers : info.total_layer] : null;
   if (!layerNow && current && vs.file_position != null) { // slicer without SET_PRINT_STATS_INFO
     layerNow = [layerOf(model.data.layerStarts, Math.max(pointAt(model.data.offsets, vs.file_position), 0)),
       model.data.header.layers];
