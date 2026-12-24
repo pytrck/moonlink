@@ -19,7 +19,7 @@ const STR = {
     colorsTitle: "Switch colors: filament / feature type", legend: "Legend", legendHint: "Click to hide or show.",
     fitPrint: "View: print", fitPrinter: "View: printer", fitTitle: "Frame the print or the whole printer",
     next: "Next filament", soon: "under 1 min", about: "~{time}", changesLeft: "{n} changes left",
-    need: "{need} g", needHave: "{need} of {have} g", needTitle: "Still needs about {need} g, {have} g left on the spool.",
+    need: "needs {need} g", needHave: "needs {need} g · {have} g left", needTitle: "Still needs about {need} g, {have} g left on the spool.",
     scrubFrom: "Hide layers below",
     followOn: "Following the print live", followOff: "Back to the live print",
     followAria: "Live: follow the print", play: "Play the print", pause: "Pause playback",
