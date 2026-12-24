@@ -115,6 +115,10 @@ class OtherSlicers(unittest.TestCase):
                            b"TIMELAPSE_TAKE_FRAME\nG1 X5 E1\nT0\nG1 X1 E1\n")
         self.assertEqual(h["tools"], [[2, 2], [4, 0]])  # T1 overridden by T2 before any move
         self.assertEqual(parse_text(b"G1 X1 Y1\nG1 X5 E1\n")[0]["tools"], [])
+        # Orca + AFC (CANVAS on COSMOS): parameters after T<n>, the first tool only in a comment
+        h, *_ = parse_text(b"PRINT_START BED=60 TOOL=3\n; MANUAL_TOOL_CHANGE T3\nG1 X1 Y1 Z0.2\nG1 X5 E1\n"
+                           b"T1 PURGE_LENGTH=235.814\n; MANUAL_TOOL_CHANGE T1\nG1 X1 E1\n")
+        self.assertEqual(h["tools"], [[0, 3], [2, 1]])
         self.assertEqual(parse_text(b"G1 X1 E1\n; filament_colour = #323232;#E8351E\n")[0]["colors"],
                          ["#323232", "#E8351E"])
 

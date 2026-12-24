@@ -271,7 +271,7 @@ class Hub:
                              params={"filename": filename}) as r:
                 r.raise_for_status()
                 meta = (await r.json())["result"]
-            key = hashlib.sha1(f"{gcode.VERSION}|{filename}|{meta.get('modified')}|{meta.get('size')}"
+            key = hashlib.sha1(f"{gcode.VERSION}.{gcode.PARSER}|{filename}|{meta.get('modified')}|{meta.get('size')}"
                                .encode()).hexdigest()[:16]
             path = model_path(key)
             if self.model and self.model["id"] == key and self.model["ready"]:

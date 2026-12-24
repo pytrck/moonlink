@@ -22,6 +22,7 @@ from array import array
 
 MAGIC = b"MLNK"
 VERSION = 3
+PARSER = 2  # bump when parse() reads files differently but the layout stays: cached models get rebuilt
 MAX_SCALE = 100  # 0.01 mm steps when the print spans < 655 mm, coarser for bigger machines
 ARC_STEP_MM = 0.5
 EXTRUDE = 0x80
@@ -30,7 +31,7 @@ WORD = re.compile(rb"([XYZEIJR])(-?\d*\.?\d+)")
 LAYER = re.compile(rb"CURRENT_LAYER=(\d+)")
 TOTAL = re.compile(rb"TOTAL_LAYER=(\d+)")
 CURA_COUNT = re.compile(rb";LAYER_COUNT:(\d+)")
-TOOL = re.compile(rb"T(\d+)\s*$")
+TOOL = re.compile(rb"T(\d+)\b")  # AFC adds parameters: "T1 PURGE_LENGTH=235.8"
 COLOURS = re.compile(rb"; filament_colour = (.*)")  # Orca/Prusa/Bambu config block
 
 assert sys.byteorder == "little", "MLNK arrays are written in native order"
@@ -59,6 +60,15 @@ def parse(path):
                 lo[i] = min(lo[i], v)
                 hi[i] = max(hi[i], v)
 
+    def set_tool(word):
+        m = TOOL.match(word)
+        if m:
+            t = int(m.group(1))
+            if tools and tools[-1][0] == len(offs):
+                tools[-1][1] = t  # no move since the last change
+            elif t != (tools[-1][1] if tools else 0):
+                tools.append([len(offs), t])
+
     with open(path, "rb") as f:
         for line in f:
             pos += len(line)
@@ -78,6 +88,9 @@ def parse(path):
                         type_idx[name] = len(types)
                         types.append(name)
                     cur_type = type_idx[name]
+                elif line.startswith(b"; MANUAL_TOOL_CHANGE "):
+                    # Orca with manual_filament_change: the first tool is only named here and in PRINT_START
+                    set_tool(line[21:])
                 continue
             body = line.split(b";", 1)[0]
             if c == b"G":
@@ -129,13 +142,7 @@ def parse(path):
                 elif code == b"M83":
                     abs_e = False
             elif c == b"T":
-                m = TOOL.match(body)
-                if m:
-                    t = int(m.group(1))
-                    if tools and tools[-1][0] == len(offs):
-                        tools[-1][1] = t  # no move since the last change
-                    elif t != (tools[-1][1] if tools else 0):
-                        tools.append([len(offs), t])
+                set_tool(body)
             elif line.startswith(b"SET_PRINT_STATS_INFO"):
                 m = TOTAL.search(line)
                 if m:
