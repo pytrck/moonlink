@@ -70,6 +70,8 @@
   .parts dd { margin: 2px 0 0; font-size: var(--s-val); font-weight: 800; white-space: nowrap; }
   .parts dd small { margin-left: 6px; font-size: var(--s-base); font-weight: 500; color: var(--ink-2); }
   .parts .heating dd b { color: var(--amber); }
+  #part-next { grid-column: 1 / -1; }
+  #next-val::before { content: ""; display: inline-block; width: .62em; height: .62em; margin-right: .35em; background: var(--c); }
 
   /* the stage: 3D view + dock */
   .stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -100,8 +102,14 @@
   #legend { position: absolute; left: var(--pad); top: var(--pad); margin: 0; padding: 6px 8px; background: var(--sheet); /* opaque: the frame passes behind */ list-style: none; display: grid; gap: 4px;
     max-height: 50%; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
   #legend[hidden] { display: none !important; } /* beats the layout rules below that set display */
-  #legend li { display: flex; align-items: center; gap: 8px; }
-  #legend li::before { content: ""; width: 10px; height: 10px; background: var(--c); }
+  #legend button { display: flex; align-items: center; gap: 8px; padding: 1px 0; border: 0; background: none; cursor: pointer; text-align: left; }
+  #legend button::before { content: ""; flex: none; width: 10px; height: 10px; border: var(--line) solid var(--c); background: var(--c); }
+  #legend button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  #legend [aria-pressed=false] { color: var(--ink-2); text-decoration: line-through; }
+  #legend [aria-pressed=false]::before { background: none; }
+  #legend small { font-size: inherit; color: var(--ink-2); }
+  #legend small:empty { display: none; }
+  #legend .short { color: var(--amber); font-weight: 700; }
 
   .dock { display: flex; align-items: center; gap: 10px; padding: 10px var(--pad); border-top: var(--line) solid var(--ink); }
   .btn { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; min-width: 34px;
@@ -114,9 +122,22 @@
   #play[data-playing=true] { background: var(--ink); color: var(--sheet); }
   #play .i-pause, #play[data-playing=true] .i-play { display: none; }
   #play[data-playing=true] .i-pause { display: block; }
-  @media (max-width: 600px) { #color-mode span { display: none; } }
+  @media (max-width: 1200px) { #color-mode span, #fit span { display: none; } }
+  @media (max-width: 600px) {
+    .dock { flex-wrap: wrap; }
+    .dock .range { order: -1; flex-basis: 60%; }
+    #layer-val { order: -1; }
+    #speed { margin-left: auto; }
+  }
 
-  #layer { flex: 1; min-width: 60px; height: 34px; margin: 0; background: none; appearance: none; cursor: pointer; }
+  /* two ranges on one track: up to which layer (cobalt), and from which (ink), whose track lets clicks through */
+  .range { position: relative; flex: 1; min-width: 60px; height: 34px; }
+  .range input { position: absolute; inset: 0; width: 100%; height: 34px; margin: 0; background: none; appearance: none; cursor: pointer; }
+  #layer-from { pointer-events: none; }
+  #layer-from::-webkit-slider-runnable-track { height: 14px; }
+  #layer-from::-moz-range-track { height: 14px; background: none; }
+  #layer-from::-webkit-slider-thumb { pointer-events: auto; appearance: none; width: 6px; height: 14px; border: 0; border-radius: 0; background: var(--ink); }
+  #layer-from::-moz-range-thumb { pointer-events: auto; width: 6px; height: 14px; border: 0; border-radius: 0; background: var(--ink); }
   #layer::-webkit-slider-runnable-track { height: 14px; border-bottom: var(--line) solid var(--ink);
     background: repeating-linear-gradient(90deg, var(--ink-2) 0 1px, transparent 1px 10%) bottom / 100% 6px no-repeat; }
   #layer::-moz-range-track { height: 14px; border-bottom: var(--line) solid var(--ink);
@@ -138,13 +159,12 @@
     .parts { order: 5; margin-top: 0; margin-bottom: var(--pad); padding-top: 24px; }
     .callout { width: clamp(96px, 26vw, 160px); }
     /* phone: the legend goes under the view instead of over the model */
-    #legend { position: static; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px var(--pad) 0; background: none; max-height: none; }
+    #legend { position: static; display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px var(--pad); background: none; max-height: none; }
   }
   @media (max-width: 420px) {
     .strip { gap: 10px; }
     .mark span { display: none; }
     .dock { gap: 8px; }
-    #layer-val { display: none; }
   }
 
   /* ?embed=1: Mainsail "HTML Iframe" webcam panel: status line, stage, dock */
@@ -183,6 +203,7 @@
       <div id="part-bed"><dt data-i18n="bed"></dt><dd><b id="bed-val">–</b><small id="bed-target"></small></dd></div>
       <div id="part-chamber" hidden><dt data-i18n="chamber"></dt><dd><b id="chamber-val">–</b></dd></div>
       <div id="part-ends" hidden><dt data-i18n="ends"></dt><dd><b id="ends-val">–</b></dd></div>
+      <div id="part-next" hidden><dt data-i18n="next"></dt><dd><b id="next-val"></b><small id="next-info"></small></dd></div>
     </dl>
   </section>
   <section class="stage" data-i18n-aria="device">
@@ -195,10 +216,11 @@
     <div class="dock">
       <button id="follow" class="btn" data-i18n="liveBtn" data-i18n-title="followAria"></button>
       <button id="play" class="btn" data-i18n-aria="play"><svg class="i-play" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1.5v11l9.5-5.5z"/></svg><svg class="i-pause" viewBox="0 0 14 14" aria-hidden="true"><path d="M2.5 1.5h3.5v11H2.5zM8 1.5h3.5v11H8z"/></svg></button>
-      <input id="layer" type="range" min="0" max="0" value="0" data-i18n-aria="scrub">
+      <div class="range"><input id="layer" type="range" min="0" max="0" value="0" data-i18n-aria="scrub"><input id="layer-from" type="range" min="0" max="0" value="0" data-i18n-aria="scrubFrom"></div>
       <output id="layer-val">–</output>
       <button id="speed" class="btn" data-i18n-title="speed">1×</button>
       <button id="color-mode" class="btn" data-i18n-title="colorsTitle"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1h5v5H1zM8 1h5v5H8zM1 8h5v5H1zM8 8h5v5H8z"/></svg><span data-i18n="colorsLayers"></span></button>
+      <button id="fit" class="btn" data-i18n-title="fitTitle"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M1 1h4v1.5H2.5V5H1zM9 1h4v4h-1.5V2.5H9zM1 9h1.5v2.5H5V13H1zM11.5 9H13v4H9v-1.5h2.5zM5 5h4v4H5z"/></svg><span></span></button>
     </div>
   </section>
 </div></div>

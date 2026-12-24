@@ -4,6 +4,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY gcode.py server.py ./
 COPY web ./web
+# aiohttp serves a .gz sibling to browsers that accept it: three.js is 265 kB instead of 1.3 MB
+RUN find web \( -name "*.js" -o -name "*.html" \) -exec gzip -9 -k {} +
 ENV PORT=8765 CACHE_DIR=/data PYTHONUNBUFFERED=1
 RUN useradd --system --uid 10001 moonlink && mkdir -p /data && chown moonlink /data
 USER moonlink
