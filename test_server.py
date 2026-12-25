@@ -194,6 +194,31 @@ class ResumeDuringDownload(unittest.IsolatedAsyncioTestCase):
                     server.MOONRAKER, server.CACHE = old
 
 
+class ModelParts(unittest.IsolatedAsyncioTestCase):
+    async def test_parts_add_up_to_the_gzipped_model(self):
+        import tempfile
+        from pathlib import Path
+        from aiohttp.test_utils import TestClient, TestServer
+        body, mid, old = bytes(range(25)), "0" * 16, (server.CACHE, server.PART)
+        with tempfile.TemporaryDirectory() as d:
+            server.CACHE, server.PART = Path(d), 10
+            try:
+                Path(d, f"{mid}.mlnk.gz").write_bytes(body)
+                info = server.packed(Path(d, f"{mid}.mlnk"))
+                self.assertEqual(info, {"model_size": 25, "parts": 3})
+                app = server.make_app()
+                app.cleanup_ctx.clear()  # no printer
+                async with TestClient(TestServer(app)) as c:
+                    got = [await c.get(f"/api/model/{mid}/{i}") for i in range(info["parts"])]
+                    self.assertEqual(b"".join([await r.read() for r in got]), body)
+                    self.assertIn("immutable", got[0].headers["Cache-Control"])
+                    self.assertNotIn("Content-Encoding", got[0].headers)
+                    for bad in (f"{mid}/3", f"{'1' * 16}/0", "../x/0", "..%2Fx/0"):
+                        self.assertEqual((await c.get(f"/api/model/{bad}")).status, 404)
+            finally:
+                server.CACHE, server.PART = old
+
+
 class Broadcast(unittest.IsolatedAsyncioTestCase):
     async def test_slow_viewer_is_dropped_without_delaying_others(self):
         import asyncio
