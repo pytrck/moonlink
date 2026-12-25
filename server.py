@@ -5,7 +5,8 @@ caches the current print as an MLNK model and serves the viewer plus live state.
 
   GET  /                     -> viewer
   GET  /api/state            -> current snapshot (JSON)
-  GET  /api/model/<id>.mlnk  -> cached model (gzip when the client accepts it)
+  GET  /api/model/<id>/<n>   -> n-th part of the gzipped model, what the viewer loads
+  GET  /api/model/<id>.mlnk  -> whole model (gzip when the client accepts it)
   WS   /live                 -> snapshot on every printer update
 """
 import asyncio
@@ -42,6 +43,8 @@ BASE_OBJECTS = {
 }
 HEATER = ["temperature", "target"]
 MODEL_ID = re.compile(r"^[0-9a-f]{16}$")
+FOREVER = {"Cache-Control": "public, max-age=31536000, immutable"}  # a changed file gets a new model id
+PART = 8 * 2**20  # bytes; WebKit's disk cache skips anything over 10 MB
 
 log = logging.getLogger("moonlink")
 
@@ -124,6 +127,11 @@ def printer_info(settings, toolhead, bed_size=""):
 
 def model_path(model_id):
     return CACHE / f"{model_id}.mlnk"
+
+
+def packed(path):
+    size = os.path.getsize(f"{path}.gz")
+    return {"model_size": size, "parts": -(-size // PART)}
 
 
 def write_cached(tmp, path):
@@ -284,7 +292,7 @@ class Hub:
                  "colors": meta.get("filament_colors") or [],  # slicer filament colours, "#rrggbb" per tool
                  # progress for the viewer's loading card: downloading -> parsing -> ready
                  "stage": None if ready else "downloading", "bytes": 0, "size": meta.get("size"),
-                 "model_size": path.stat().st_size if ready else None}
+                 **(packed(path) if ready else {})}
             self.model = m
             await self.broadcast()
             if m["ready"]:
@@ -316,7 +324,7 @@ class Hub:
                 if parser.returncode:
                     raise RuntimeError(err.decode(errors="replace").strip().rpartition("\n")[2])
                 await asyncio.to_thread(write_cached, tmp, path)
-                m.update(ready=True, stage=None, model_size=path.stat().st_size)
+                m.update(ready=True, stage=None, **packed(path))
                 log.info("model %s ready: %s", key, out.decode().strip())
             finally:
                 if parser.returncode is None:
@@ -395,7 +403,23 @@ async def model_file(request):
     path = model_path(model_id)
     if not MODEL_ID.match(model_id) or not path.exists():
         raise web.HTTPNotFound()
-    return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+    return web.FileResponse(path, headers=FOREVER)
+
+
+async def model_part(request):
+    model_id, n = request.match_info["id"], int(request.match_info["n"])
+    path = Path(f"{model_path(model_id)}.gz")
+    if not MODEL_ID.match(model_id) or not path.exists():
+        raise web.HTTPNotFound()
+
+    def read():
+        with open(path, "rb") as f:
+            f.seek(n * PART)
+            return f.read(PART)
+    data = await asyncio.to_thread(read)
+    if not data:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, headers=FOREVER)
 
 
 async def live(request):
@@ -436,6 +460,7 @@ def make_app():
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/model/{id}.mlnk", model_file)
+    app.router.add_get(r"/api/model/{id}/{n:\d{1,4}}", model_part)
     app.router.add_get("/live", live)
     app.router.add_static("/web", HERE / "web")
     return app

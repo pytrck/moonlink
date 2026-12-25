@@ -777,61 +777,37 @@ function progress(label, pct, left, layerText = "") {
 // ---------- live state
 let modelId = null, loading = false;
 
-async function fetchModel(url, onProgress) {
+async function fetchFile(url) {
   const r = await fetch(url);
   if (!r.ok) throw new Error(`${r.status} ${url}`);
-  if (!onProgress || !r.body) return r.arrayBuffer();
-  const reader = r.body.getReader(), parts = [];
-  let n = 0;
-  for (;;) { // count decoded bytes as they arrive, for the loading card
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    onProgress(n);
-  }
-  const out = new Uint8Array(n);
-  let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out.buffer;
+  return r;
 }
 
-// Browser-side model cache in IndexedDB, keyed by model id (ids change whenever the file does).
-// Plain-http pages get no Cache Storage, and some webviews (Mainsail inside a slicer) don't keep large
-// HTTP responses, so without this every reload downloads the whole model again.
-const IDB_KEEP = 2;
-function idbStore(mode) {
-  return new Promise((res, rej) => {
-    const r = indexedDB.open("moonlink", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("models");
-    r.onsuccess = () => res(r.result.transaction("models", mode).objectStore("models"));
-    r.onerror = () => rej(r.error);
-  });
+// Mainsail and slicers reload this page every time their tab is opened, which should not download the model again.
+// WebKit gives an embedded page no lasting storage and its disk cache skips large files, so the gzipped model
+// comes in parts small enough to be cached.
+async function fetchModel(m, onProgress) {
+  if (!window.DecompressionStream) return (await fetchFile(`/api/model/${m.id}.mlnk`)).arrayBuffer(); // before 2023
+  let n = 0;
+  const part = async (_, i) => {
+    const reader = (await fetchFile(`/api/model/${m.id}/${i}`)).body.getReader(), chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(chunks);
+      chunks.push(value);
+      onProgress(n += value.length);
+    }
+  };
+  const parts = await Promise.all(Array.from({ length: m.parts }, part));
+  return new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
-async function cachedModel(id) {
-  try {
-    const st = await idbStore("readonly");
-    return await new Promise((res) => { const q = st.get(id); q.onsuccess = () => res(q.result?.buf ?? null); q.onerror = () => res(null); });
-  } catch { return null; } // private mode, blocked storage: just download
-}
-async function storeModel(id, buf) {
-  try {
-    const st = await idbStore("readwrite");
-    st.put({ buf, at: Date.now() }, id);
-    const seen = [], cur = st.openKeyCursor(); // keep the newest few, drop the rest
-    cur.onsuccess = () => {
-      if (cur.result) { seen.push(cur.result.key); cur.result.continue(); return; }
-      if (seen.length <= IDB_KEEP) return;
-      const ages = [];
-      for (const k of seen) { const g = st.get(k); g.onsuccess = () => { ages.push([k, g.result?.at ?? 0]);
-        if (ages.length === seen.length) ages.sort((a, b) => b[1] - a[1]).slice(IDB_KEEP).forEach(([key]) => st.delete(key)); }; }
-    };
-  } catch { /* quota or blocked storage: the next reload downloads again */ }
-}
+try { indexedDB.deleteDatabase("moonlink"); } catch { /* blocked storage */ } // where earlier versions kept models
 
 // Loading card: server download -> server parse -> browser download, with real byte counts.
-let loadBytes = null;
+// A model from the browser's cache is there within half a second: no card, so a reopened page does not flash it.
+let loadBytes = null, loadStart = 0;
 function prep(m, current) {
+  if (loadBytes != null && performance.now() - loadStart < 500) return;
   const on = !!m && !m.error && !current;
   $("prep").hidden = !on;
   if (!on) return;
@@ -867,13 +843,8 @@ async function apply(s) {
     loading = true;
     try {
       loadBytes = 0;
-      prep(m, false);
-      let buf = await cachedModel(m.id);
-      if (!buf) {
-        buf = await fetchModel(`/api/model/${m.id}.mlnk`, (n) => { loadBytes = n; prep(m, false); });
-        storeModel(m.id, buf);
-      }
-      setModel(readMlnk(buf));
+      loadStart = performance.now();
+      setModel(readMlnk(await fetchModel(m, (n) => { loadBytes = n; prep(m, false); })));
       modelId = m.id;
     } catch (err) {
       m.error = t("loadFailed", { error: err.message });
@@ -972,7 +943,8 @@ const src = new URLSearchParams(location.search).get("src");
 setFollow(true);
 headline(t("connecting"), "idle");
 if (src) {
-  fetchModel(src)
+  fetchFile(src)
+    .then((r) => r.arrayBuffer())
     .then((buf) => {
       const data = readMlnk(buf);
       const b = data.header.bounds; // no printer: fit a plate around the print
