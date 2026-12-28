@@ -476,13 +476,14 @@ const tmp = new THREE.Vector3();
 
 // ---------- detail callout: the current layer seen from above, in a round lens
 const lens = {
-  renderer: new THREE.WebGLRenderer({ antialias: true, alpha: true }),
+  renderer: new THREE.WebGLRenderer({ antialias: true }),
   scene: new THREE.Scene(),
   camera: new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000),
   planned: null, laid: null, tip: null, layer: -1, a: 0, centre: new THREE.Vector3(), dirty: true,
   bb: new THREE.Box3(), counted: 0, slice: null, end: 0, tipFrom: 0,
 };
 lens.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+lens.renderer.setClearColor(SHEET); // opaque: headless Chromium shows a see-through canvas in a circle on black
 $("lens").append(lens.renderer.domElement);
 lens.camera.up.set(0, 0, -1); // machine +Y points up in the lens
 lens.camera.position.set(0, 500, 0);
@@ -614,10 +615,13 @@ controls.addEventListener("start", () => { interacting = true; });
 controls.addEventListener("end", () => { interacting = false; restUntil = performance.now() + REST; });
 // Own auto-rotation: OrbitControls turns around its target, which would swing a moved model around the
 // screen. Turning camera and target together about the fitted centre spins the model where it stands.
-const UP = new THREE.Vector3(0, 1, 0), SPIN = -Math.PI / 3600; // per frame, a turn takes 2 min at 60 fps
-renderer.setAnimationLoop((time) => {
+const UP = new THREE.Vector3(0, 1, 0), SPIN = -Math.PI / 60000; // per ms: a turn takes 2 min
+let lastTime = 0;
+function draw(time) {
   tick(time);
-  if (!interacting && time > restUntil) for (const v of [camera.position, controls.target]) v.sub(pivot).applyAxisAngle(UP, SPIN).add(pivot);
+  const turn = SPIN * Math.min(time - lastTime, 1000);
+  lastTime = time;
+  if (!interacting && time > restUntil) for (const v of [camera.position, controls.target]) v.sub(pivot).applyAxisAngle(UP, turn).add(pivot);
   controls.update();
   if (!interacting && time - lastFrame < 32) return;
   lastFrame = time;
@@ -629,7 +633,10 @@ renderer.setAnimationLoop((time) => {
   renderer.render(scene, camera);
   renderLens();
   placeLeader();
-});
+}
+// The camera (camera.py) asks for each picture, so its browser does not draw frames nobody sees. True: nothing left to load.
+if ("cam" in document.documentElement.dataset) window.moonlinkFrame = () => { draw(performance.now()); return !!last && !loading; };
+else renderer.setAnimationLoop(draw);
 
 // ---------- manual scrubbing vs following the print
 let follow = true, last = null;

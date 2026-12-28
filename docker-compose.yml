@@ -1,7 +1,11 @@
 services:
   moonlink:
     image: ghcr.io/pytrck/moonlink:main # ready-made image; `up -d --build` builds it from this folder instead
-    build: .
+    build:
+      context: .
+      args:
+        CAMERA: ${CAMERA:-}
+    init: true # cleans up after the camera's browser
     container_name: moonlink
     restart: unless-stopped
     ports:

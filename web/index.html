@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MoonLink</title>
-<script>if (new URLSearchParams(location.search).has("embed")) document.documentElement.dataset.embed = "";</script>
+<script>for (const k of ["embed", "cam"]) if (new URLSearchParams(location.search).has(k)) document.documentElement.dataset[k] = "";</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -178,6 +178,7 @@
   html[data-embed] .dock { padding: 8px 12px; }
   html[data-embed] .callout { width: clamp(72px, 24vw, 140px); top: 12px; right: 12px; }
   html[data-embed] #legend { position: absolute; display: grid; gap: 4px; left: 12px; top: 12px; padding: 6px 8px; background: var(--sheet); max-height: 50%; }
+  html[data-cam] .dock, html[data-cam] #legend { display: none; } /* filmed for an MJPEG camera: nothing to click */
 </style>
 <script type="importmap">
 { "imports": {

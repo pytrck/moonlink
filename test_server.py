@@ -1,5 +1,8 @@
+import asyncio
+import base64
 import unittest
 
+import camera
 import server
 
 
@@ -217,6 +220,50 @@ class ModelParts(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual((await c.get(f"/api/model/{bad}")).status, 404)
             finally:
                 server.CACHE, server.PART = old
+
+
+class Webcam(unittest.IsolatedAsyncioTestCase):
+    async def test_streams_what_the_browser_shows(self):
+        from aiohttp.test_utils import TestClient, TestServer
+        pictures = [b"\xff\xd8one\xff\xd9", b"\xff\xd8two\xff\xd9"]
+
+        class Browser:  # speaks just enough of the DevTools protocol
+            async def send_json(self, m):
+                result = {"targetId": "t", "sessionId": "s", "result": {"value": True},
+                          "data": base64.b64encode(pictures[self.n % 2]).decode()}
+                self.n += m["method"] == "Page.captureScreenshot"
+                self.answers = [{"method": "some.event"}, {"id": m["id"], "result": result}]
+
+            async def receive_json(self):
+                return self.answers.pop(0)
+
+        async def film(cam, profile):
+            await cam.photograph(browser)
+
+        browser = Browser()
+        browser.n = 0
+        old = camera.BROWSER, camera.Camera.film, camera.FPS, camera.IDLE
+        camera.Camera.film, camera.FPS, camera.IDLE = film, 1000, 0.05
+        try:
+            app = server.make_app()
+            app.cleanup_ctx.clear()  # no printer
+            async with TestClient(TestServer(app)) as c:
+                camera.BROWSER = None
+                self.assertEqual((await c.get("/webcam/?action=stream")).status, 501)
+                camera.BROWSER = "browser"
+                r = await c.get("/webcam/?action=stream")
+                self.assertTrue(r.headers["Content-Type"].startswith("multipart/x-mixed-replace"))
+                got = b""
+                while got.count(b"\xff\xd9") < 2:
+                    got += await r.content.readany()
+                self.assertLess(got.index(pictures[0]), got.index(pictures[1]))
+                r.close()
+                await asyncio.sleep(0.3)
+                self.assertIsNone(app["camera"].task)  # nobody watching: closed
+                r = await c.get("/webcam/?action=snapshot")  # and started again
+                self.assertEqual((r.content_type, await r.read() in pictures), ("image/jpeg", True))
+        finally:
+            camera.BROWSER, camera.Camera.film, camera.FPS, camera.IDLE = old
 
 
 class Broadcast(unittest.IsolatedAsyncioTestCase):

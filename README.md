@@ -99,6 +99,22 @@ the model appears after about 20–30 s.
 
 MoonLink now shows up next to your other webcams on the dashboard.
 
+### Add it to Mobileraker
+
+Mobileraker shows cameras but no web pages, so MoonLink can film itself and pose as a normal webcam.
+This needs a browser inside the image (+565 MB), so you have to build the image yourself (B above):
+
+1. Put `CAMERA=1` in `.env` and run `docker compose up -d --build`.
+2. In Mobileraker, edit your printer and add a webcam with **Cam Mode** `Mjpeg Streamer`.
+3. **Stream URL:** `http://<this-computer>:8765/webcam/?action=stream`
+4. **Snapshot URL:** `http://<this-computer>:8765/webcam/?action=snapshot`
+
+The browser only runs while somebody is watching. It draws on the processor: a small print gets about
+2 pictures a second, a huge one less than one.
+
+Fill in both URLs before you save the webcam for the first time. If Moonraker reports its version as `?`,
+Mobileraker keeps the first version of a webcam as a broken copy that it cannot delete.
+
 ### If something doesn't work
 
 - **Nothing shows, or "Offline":** run `docker compose logs` in the `moonlink` folder.
