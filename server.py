@@ -8,6 +8,7 @@ caches the current print as an MLNK model and serves the viewer plus live state.
   GET  /api/model/<id>/<n>   -> n-th part of the gzipped model, what the viewer loads
   GET  /api/model/<id>.mlnk  -> whole model (gzip when the client accepts it)
   WS   /live                 -> snapshot on every printer update
+  GET  /webcam/?action=stream|snapshot -> the viewer as an MJPEG camera, see camera.py
 """
 import asyncio
 import gzip
@@ -24,6 +25,7 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
+import camera
 import gcode
 
 MOONRAKER = os.environ.get("MOONRAKER_URL", "http://localhost:7125").rstrip("/")
@@ -436,6 +438,28 @@ async def live(request):
     return ws
 
 
+async def webcam(request):
+    cam = request.app["camera"]
+    if not camera.BROWSER:
+        raise web.HTTPNotImplemented(text="No browser in this image: set CAMERA=1 in .env and rebuild it")
+    try:
+        jpeg = await cam.frame()
+        if request.query.get("action") != "stream":
+            return web.Response(body=jpeg, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    except Exception as e:
+        raise web.HTTPServiceUnavailable(text=f"Camera: {e!r}")
+    r = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
+                                    "Cache-Control": "no-store"})
+    await r.prepare(request)
+    try:
+        while True:
+            await r.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n%s\r\n" % (len(jpeg), jpeg))
+            jpeg = await cam.frame()
+    except Exception as e:  # viewer left, or the browser died: apps connect again
+        log.debug("camera stream ended: %r", e)
+    return r
+
+
 async def lifecycle(app):
     session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, sock_connect=10),
                                     headers={"X-Api-Key": API_KEY} if API_KEY else None)
@@ -443,6 +467,8 @@ async def lifecycle(app):
     task = asyncio.create_task(moonraker_loop(app["hub"]))
     yield
     task.cancel()
+    if app["camera"].task:
+        app["camera"].task.cancel()
     await session.close()
 
 
@@ -456,12 +482,14 @@ def make_app():
     app = web.Application()
     app.on_response_prepare.append(revalidate_static)
     app["hub"] = Hub()
+    app["camera"] = camera.Camera(f"http://127.0.0.1:{PORT}/web/index.html?embed&cam")
     app.cleanup_ctx.append(lifecycle)
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_get("/api/model/{id}.mlnk", model_file)
     app.router.add_get(r"/api/model/{id}/{n:\d{1,4}}", model_part)
     app.router.add_get("/live", live)
+    app.router.add_get("/webcam/", webcam)
     app.router.add_static("/web", HERE / "web")
     return app
 

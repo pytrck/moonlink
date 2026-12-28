@@ -2,7 +2,11 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY gcode.py server.py ./
+# CAMERA=1 adds a browser that films the viewer for apps without web pages (/webcam/), about 565 MB
+ARG CAMERA=
+RUN [ -z "$CAMERA" ] || { apt-get update && apt-get install -y --no-install-recommends chromium-headless-shell \
+  && rm -rf /var/lib/apt/lists/*; }
+COPY gcode.py server.py camera.py ./
 COPY web ./web
 # aiohttp serves a .gz sibling to browsers that accept it: three.js is 265 kB instead of 1.3 MB
 RUN find web \( -name "*.js" -o -name "*.html" \) -exec gzip -9 -k {} +
